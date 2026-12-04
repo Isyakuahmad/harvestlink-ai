@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,21 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if self.environment.lower() in {"production", "prod"}:
+            unsafe_secrets = {
+                "change-me-in-production",
+                "replace-with-a-long-random-secret-before-deployment",
+            }
+            if self.secret_key in unsafe_secrets or len(self.secret_key) < 32:
+                raise ValueError(
+                    "Production requires a SECRET_KEY of at least 32 characters "
+                    "that is not a known placeholder."
+                )
+
+        return self
 
 
 @lru_cache

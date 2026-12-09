@@ -27,7 +27,7 @@ def register(payload: UserRegister, db: DatabaseSession):
         email=email,
         full_name=payload.full_name.strip(),
         password_hash=hash_password(payload.password),
-        role="farmer",
+        role=payload.role,
     )
     db.add(user)
     db.commit()

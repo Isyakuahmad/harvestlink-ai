@@ -1,6 +1,9 @@
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -9,11 +12,15 @@ from app import models as _models  # noqa: F401
 from app.core.config import get_settings
 from app.db import Base, engine, get_db
 from app.routers.auth import router as auth_router
+from app.routers.sourcing import router as sourcing_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.debug)
 app.include_router(auth_router)
+app.include_router(sourcing_router)
 DatabaseSession = Annotated[Session, Depends(get_db)]
+static_dir = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 
 @app.on_event("startup")
@@ -25,6 +32,11 @@ def create_dev_schema():
 @app.get("/")
 def root():
     return {"name": settings.app_name, "docs": "/docs"}
+
+
+@app.get("/app", include_in_schema=False)
+def sourcing_workspace():
+    return FileResponse(static_dir / "index.html")
 
 
 @app.get("/health")

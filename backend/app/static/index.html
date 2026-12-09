@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Manage agricultural sourcing requests with HarvestLink."
+    />
+    <title>HarvestLink | Sourcing workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/app" aria-label="HarvestLink home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Harvest<span>Link</span></span>
+      </a>
+      <p class="topbar-note">Sourcing workspace</p>
+      <div id="account-menu" class="account-menu" hidden>
+        <span id="account-name" class="account-name"></span>
+        <button id="logout-button" class="button button-quiet" type="button">
+          Log out
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="auth-view" class="auth-layout">
+        <div class="auth-intro">
+          <p class="eyebrow">Built for better sourcing</p>
+          <h1>Bring your next harvest to market.</h1>
+          <p class="intro-copy">
+            Keep your sourcing requirements in one clear place. Submit a request
+            and track its status as the marketplace develops.
+          </p>
+          <div class="trust-note">
+            <span class="trust-icon" aria-hidden="true">✓</span>
+            <span>Requests are private to your account.</span>
+          </div>
+        </div>
+
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist" aria-label="Account access">
+            <button
+              id="login-tab"
+              class="auth-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+            >
+              Log in
+            </button>
+            <button
+              id="register-tab"
+              class="auth-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >
+              Create account
+            </button>
+          </div>
+          <div class="auth-heading">
+            <h2 id="auth-title">Welcome back</h2>
+            <p id="auth-subtitle">Log in to manage your sourcing activity.</p>
+          </div>
+
+          <form id="login-form" class="form-stack">
+            <label>
+              Email address
+              <input
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="you@business.com"
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </label>
+            <p id="login-error" class="form-message error-message" role="alert"></p>
+            <button class="button button-primary full-width" type="submit">
+              Log in
+            </button>
+          </form>
+
+          <form id="register-form" class="form-stack" hidden>
+            <label>
+              Full name
+              <input
+                name="full_name"
+                type="text"
+                autocomplete="name"
+                minlength="2"
+                maxlength="120"
+                required
+              />
+            </label>
+            <label>
+              Account type
+              <select name="role" required>
+                <option value="" disabled selected>
+                  Select your account type
+                </option>
+                <option value="farmer">Farmer</option>
+                <option value="trader">Collector / Trader</option>
+                <option value="aggregator">Aggregator / Storekeeper</option>
+                <option value="buyer">Buyer</option>
+                <option value="storage_operator">
+                  Independent Storage Operator
+                </option>
+                <option value="logistics_provider">Logistics Provider</option>
+              </select>
+            </label>
+            <label>
+              Email address
+              <input
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="you@business.com"
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                required
+              />
+              <span class="field-hint">Use at least 10 characters.</span>
+            </label>
+            <p
+              id="register-error"
+              class="form-message error-message"
+              role="alert"
+            ></p>
+            <button class="button button-primary full-width" type="submit">
+              Create account
+            </button>
+          </form>
+          <p class="privacy-note">Your account is protected with secure sign-in.</p>
+        </div>
+      </section>
+
+      <section id="workspace-view" class="workspace" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">Your workspace</p>
+            <h1>Sourcing overview</h1>
+            <p class="muted-copy">
+              Submit requirements and follow their current status.
+            </p>
+          </div>
+          <div id="health-indicator" class="health-indicator" role="status">
+            <span class="health-dot"></span>
+            <span id="health-label">Checking API health…</span>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <article class="summary-card">
+            <p class="summary-label">Your requests</p>
+            <p id="request-count" class="summary-value">—</p>
+            <p class="summary-footnote">Submitted from this account</p>
+          </article>
+          <article class="summary-card">
+            <p class="summary-label">Request progress</p>
+            <p class="summary-value summary-status">Received</p>
+            <p class="summary-footnote">Awaiting supplier matching</p>
+          </article>
+          <article class="summary-card summary-note">
+            <span class="note-icon" aria-hidden="true">i</span>
+            <p>
+              Supplier matching and inventory confirmation are not available
+              yet. We’ll show updates here when they are.
+            </p>
+          </article>
+        </div>
+
+        <div class="workspace-grid">
+          <section class="panel request-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Start a requirement</p>
+                <h2>New sourcing request</h2>
+              </div>
+              <span class="required-note">All fields required except date</span>
+            </div>
+            <form id="request-form" class="request-form">
+              <label>
+                Commodity
+                <input
+                  name="commodity"
+                  type="text"
+                  maxlength="120"
+                  placeholder="e.g. Maize"
+                  required
+                />
+              </label>
+              <div class="field-row">
+                <label>
+                  Quantity
+                  <input
+                    name="quantity"
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    placeholder="e.g. 2.5"
+                    required
+                  />
+                </label>
+                <label>
+                  Unit
+                  <input
+                    name="unit"
+                    type="text"
+                    maxlength="40"
+                    placeholder="e.g. tonnes"
+                    required
+                  />
+                </label>
+              </div>
+              <label>
+                Quality specifications
+                <textarea
+                  name="quality_specifications"
+                  rows="3"
+                  maxlength="4000"
+                  placeholder="Describe grade, moisture, packaging, or other requirements"
+                  required
+                ></textarea>
+              </label>
+              <label>
+                Sourcing location
+                <input
+                  name="sourcing_location"
+                  type="text"
+                  maxlength="255"
+                  placeholder="State, region, or preferred market"
+                  required
+                />
+              </label>
+              <label>
+                Delivery location
+                <input
+                  name="delivery_location"
+                  type="text"
+                  maxlength="255"
+                  placeholder="Where should the produce be delivered?"
+                  required
+                />
+              </label>
+              <label>
+                Required delivery date <span class="optional-label">Optional</span>
+                <input name="required_by" type="date" />
+              </label>
+              <p id="request-error" class="form-message error-message" role="alert"></p>
+              <p
+                id="request-success"
+                class="form-message success-message"
+                role="status"
+              ></p>
+              <button class="button button-primary full-width" type="submit">
+                Submit sourcing request
+              </button>
+            </form>
+          </section>
+
+          <section class="panel activity-panel">
+            <div class="panel-heading activity-heading">
+              <div>
+                <p class="eyebrow">Private to your account</p>
+                <h2>Request activity</h2>
+              </div>
+              <button id="refresh-button" class="button button-quiet" type="button">
+                Refresh
+              </button>
+            </div>
+            <div id="request-loading" class="loading-state" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              Loading your requests…
+            </div>
+            <p id="list-error" class="form-message error-message" role="alert"></p>
+            <div id="request-list" class="request-list"></div>
+            <div id="empty-state" class="empty-state" hidden>
+              <span class="empty-icon" aria-hidden="true">↗</span>
+              <h3>Your sourcing activity starts here</h3>
+              <p>
+                Submit your first requirement to keep the details and status
+                together.
+              </p>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <span>HarvestLink AI</span>
+      <span>From harvest to market, intelligently.</span>
+    </footer>
+  </body>
+</html>

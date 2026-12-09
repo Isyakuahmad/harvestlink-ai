@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = False
     database_url: str = "sqlite:///./harvestlink.db"
-    secret_key: str = "change-me-in-production"
+    secret_key: str = "development-only-secret-change-before-deployment-32chars"
     access_token_expire_minutes: int = 30
     cors_origins: str = "http://localhost:3000"
 
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
         if self.environment.lower() in {"production", "prod"}:
             unsafe_secrets = {
                 "change-me-in-production",
+                "development-only-secret-change-before-deployment-32chars",
                 "replace-with-a-long-random-secret-before-deployment",
             }
             if self.secret_key in unsafe_secrets or len(self.secret_key) < 32:

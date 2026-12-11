@@ -1,5 +1,6 @@
 import json
 from typing import Annotated
+
 import httpx
 
 from fastapi import APIRouter, Depends, HTTPException

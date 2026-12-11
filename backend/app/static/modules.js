@@ -145,11 +145,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (e) { document.querySelector("#opportunity-list").textContent = e.message; }
 
   if (user.role === "buyer") {
+    document.querySelector("#buyer-match-section").hidden = false;
     const requests = await apiRequest("/api/v1/sourcing/requests");
-    requests.forEach((request) => {
-      const existing = document.querySelectorAll(".request-card");
-      const target = Array.from(existing).find((node) => node.textContent.includes("Request #" + request.id));
-      if (!target) return;
+    const list = document.querySelector("#buyer-match-list");
+    list.replaceChildren(...requests.map((request) => {
+      const node = card("Request #" + request.id + " · " + request.commodity, [
+        request.quantity + " " + request.unit,
+        request.sourcing_location + " → " + request.delivery_location,
+        request.quality_specifications
+      ]);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "button button-quiet";
@@ -161,7 +165,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         output.replaceChildren();
         try {
           const matches = await apiRequest("/api/v1/sourcing/requests/" + request.id + "/matches");
-          if (!matches.length) output.textContent = "No verified candidate currently meets all rules.";
+          if (!matches.length) output.textContent = "No verified candidate currently meets all matching rules.";
           matches.forEach((m) => output.append(card(
             m.listing.commodity + " · " + m.listing.quantity + " " + m.listing.unit,
             [m.listing.location, m.listing.quality_description, m.match_status, ...m.checks]
@@ -177,7 +181,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         } catch (e) { output.textContent = e.message; }
         finally { button.disabled = false; button.textContent = "Find verified suppliers"; }
       });
-      target.append(button, output);
-    });
+      node.append(button, output);
+      return node;
+    }));
   }
 });

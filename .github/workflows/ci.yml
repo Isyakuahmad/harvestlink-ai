@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [main, develop, production, 'feature/**']
+  pull_request:
+    branches: [main, develop, production]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      - run: node --check backend/app/static/app.js
+      - run: node --check backend/app/static/modules.js
+      - run: ruff check .
+      - run: pytest

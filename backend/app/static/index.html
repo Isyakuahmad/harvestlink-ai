@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Manage agricultural sourcing requests with HarvestLink."
+    />
+    <title>HarvestLink | Sourcing workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script src="/static/modules.js" defer></script>
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/app" aria-label="HarvestLink home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span class="brand-name">Harvest<span>Link</span></span>
+      </a>
+      <p class="topbar-note">Sourcing workspace</p>
+      <div id="account-menu" class="account-menu" hidden>
+        <span id="account-name" class="account-name"></span>
+        <button id="logout-button" class="button button-quiet" type="button">
+          Log out
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="auth-view" class="auth-layout">
+        <div class="auth-intro">
+          <p class="eyebrow">Built for better sourcing</p>
+          <h1>Bring your next harvest to market.</h1>
+          <p class="intro-copy">
+            Keep your sourcing requirements in one clear place. Submit a request
+            and track its status as the marketplace develops.
+          </p>
+          <div class="trust-note">
+            <span class="trust-icon" aria-hidden="true">✓</span>
+            <span>Requests are private to your account.</span>
+          </div>
+        </div>
+
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist" aria-label="Account access">
+            <button
+              id="login-tab"
+              class="auth-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+            >
+              Log in
+            </button>
+            <button
+              id="register-tab"
+              class="auth-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >
+              Create account
+            </button>
+          </div>
+          <div class="auth-heading">
+            <h2 id="auth-title">Welcome back</h2>
+            <p id="auth-subtitle">Log in to manage your sourcing activity.</p>
+          </div>
+
+          <form id="login-form" class="form-stack">
+            <label>
+              Email address
+              <input
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="you@business.com"
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </label>
+            <p id="login-error" class="form-message error-message" role="alert"></p>
+            <button class="button button-primary full-width" type="submit">
+              Log in
+            </button>
+          </form>
+
+          <form id="register-form" class="form-stack" hidden>
+            <label>
+              Full name
+              <input
+                name="full_name"
+                type="text"
+                autocomplete="name"
+                minlength="2"
+                maxlength="120"
+                required
+              />
+            </label>
+            <label>
+              Account type
+              <select name="role" required>
+                <option value="" disabled selected>
+                  Select your account type
+                </option>
+                <option value="farmer">Farmer</option>
+                <option value="trader">Collector / Trader</option>
+                <option value="aggregator">Aggregator / Storekeeper</option>
+                <option value="buyer">Buyer</option>
+                <option value="storage_operator">
+                  Independent Storage Operator
+                </option>
+                <option value="logistics_provider">Logistics Provider</option>
+              </select>
+            </label>
+            <label>
+              Email address
+              <input
+                name="email"
+                type="email"
+                autocomplete="email"
+                placeholder="you@business.com"
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                required
+              />
+              <span class="field-hint">Use at least 10 characters.</span>
+            </label>
+            <p
+              id="register-error"
+              class="form-message error-message"
+              role="alert"
+            ></p>
+            <button class="button button-primary full-width" type="submit">
+              Create account
+            </button>
+          </form>
+          <p class="privacy-note">Your account is protected with secure sign-in.</p>
+        </div>
+      </section>
+
+      <section id="workspace-view" class="workspace" hidden>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">Your workspace</p>
+            <h1>Sourcing overview</h1>
+            <p class="muted-copy">
+              Submit requirements and follow their current status.
+            </p>
+          </div>
+          <div id="health-indicator" class="health-indicator" role="status">
+            <span class="health-dot"></span>
+            <span id="health-label">Checking API health…</span>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <article class="summary-card">
+            <p class="summary-label">Your requests</p>
+            <p id="request-count" class="summary-value">—</p>
+            <p class="summary-footnote">Submitted from this account</p>
+          </article>
+          <article class="summary-card">
+            <p class="summary-label">Request progress</p>
+            <p class="summary-value summary-status">Received</p>
+            <p class="summary-footnote">Awaiting supplier matching</p>
+          </article>
+          <article class="summary-card summary-note">
+            <span class="note-icon" aria-hidden="true">i</span>
+            <p>
+              Supplier matching and inventory confirmation are not available
+              yet. We’ll show updates here when they are.
+            </p>
+          </article>
+        </div>
+
+        <div class="workspace-grid">
+          <section class="panel request-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">Start a requirement</p>
+                <h2>New sourcing request</h2>
+              </div>
+              <span class="required-note">All fields required except date</span>
+            </div>
+            <form id="request-form" class="request-form">
+              <label>
+                Commodity
+                <input
+                  name="commodity"
+                  type="text"
+                  maxlength="120"
+                  placeholder="e.g. Maize"
+                  required
+                />
+              </label>
+              <div class="field-row">
+                <label>
+                  Quantity
+                  <input
+                    name="quantity"
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    placeholder="e.g. 2.5"
+                    required
+                  />
+                </label>
+                <label>
+                  Unit
+                  <input
+                    name="unit"
+                    type="text"
+                    maxlength="40"
+                    placeholder="e.g. tonnes"
+                    required
+                  />
+                </label>
+              </div>
+              <label>
+                Quality specifications
+                <textarea
+                  name="quality_specifications"
+                  rows="3"
+                  maxlength="4000"
+                  placeholder="Describe grade, moisture, packaging, or other requirements"
+                  required
+                ></textarea>
+              </label>
+              <label>
+                Sourcing location
+                <input
+                  name="sourcing_location"
+                  type="text"
+                  maxlength="255"
+                  placeholder="State, region, or preferred market"
+                  required
+                />
+              </label>
+              <label>
+                Delivery location
+                <input
+                  name="delivery_location"
+                  type="text"
+                  maxlength="255"
+                  placeholder="Where should the produce be delivered?"
+                  required
+                />
+              </label>
+              <label>
+                Required delivery date <span class="optional-label">Optional</span>
+                <input name="required_by" type="date" />
+              </label>
+              <p id="request-error" class="form-message error-message" role="alert"></p>
+              <p
+                id="request-success"
+                class="form-message success-message"
+                role="status"
+              ></p>
+              <button class="button button-primary full-width" type="submit">
+                Submit sourcing request
+              </button>
+            </form>
+          </section>
+
+          <section class="panel activity-panel">
+            <div class="panel-heading activity-heading">
+              <div>
+                <p class="eyebrow">Private to your account</p>
+                <h2>Request activity</h2>
+              </div>
+              <button id="refresh-button" class="button button-quiet" type="button">
+                Refresh
+              </button>
+            </div>
+            <div id="request-loading" class="loading-state" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              Loading your requests…
+            </div>
+            <p id="list-error" class="form-message error-message" role="alert"></p>
+            <div id="request-list" class="request-list"></div>
+            <div id="empty-state" class="empty-state" hidden>
+              <span class="empty-icon" aria-hidden="true">↗</span>
+              <h3>Your sourcing activity starts here</h3>
+              <p>
+                Submit your first requirement to keep the details and status
+                together.
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <section id="supplier-section" class="panel" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">Supply side</p><h2>Publish available produce</h2></div></div>
+          <form id="listing-form" class="request-form">
+            <label>Commodity<input name="commodity" required maxlength="120" placeholder="e.g. White sesame"/></label>
+            <div class="field-row">
+              <label>Quantity<input name="quantity" type="number" min="0.001" step="0.001" required/></label>
+              <label>Unit<input name="unit" required placeholder="tonnes"/></label>
+            </div>
+            <label>Quality description<textarea name="quality_description" required maxlength="4000" placeholder="Describe grade, moisture, cleaning and packaging."></textarea></label>
+            <label>Supply location<input name="location" required maxlength="255" placeholder="Town, state"/></label>
+            <div class="field-row">
+              <label>Price per unit (optional)<input name="price_per_unit" type="number" min="0.01" step="0.01"/></label>
+              <label>Currency<select name="currency"><option value="NGN">NGN</option><option value="USD">USD</option></select></label>
+            </div>
+            <p id="listing-message" class="form-message" role="status"></p>
+            <button class="button button-primary" type="submit">Publish listing</button>
+          </form>
+          <div id="listing-list" class="request-list"></div>
+        </section>
+
+        <section id="farmer-section" class="panel" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">Farmer records</p><h2>Farm profile and activity log</h2></div></div>
+          <form id="farm-form" class="request-form">
+            <label>Farm name<input name="farm_name" required maxlength="120"/></label>
+            <label>Farm location<input name="location" required maxlength="255" placeholder="Community, LGA, state"/></label>
+            <div class="field-row">
+              <label>Farm size<input name="farm_size" type="number" min="0.01" step="0.01" required/></label>
+              <label>Unit<select name="size_unit"><option value="hectares">Hectares</option><option value="acres">Acres</option></select></label>
+            </div>
+            <label>Crops grown<input name="crops" required maxlength="1000" placeholder="Maize, rice, sesame"/></label>
+            <p id="farm-message" class="form-message" role="status"></p>
+            <button class="button button-primary" type="submit">Save farm</button>
+          </form>
+          <hr/>
+          <form id="activity-form" class="request-form">
+            <label>Farm<select name="farm_id" id="farm-select" required><option value="">Add a farm first</option></select></label>
+            <label>Activity type<select name="activity_type"><option value="planting">Planting</option><option value="input_application">Input application</option><option value="harvest">Harvest</option><option value="sale">Sale</option><option value="training">Training</option><option value="support_received">Support received</option></select></label>
+            <label>Crop<input name="crop" required maxlength="120"/></label>
+            <label>Date<input name="activity_date" type="date" required/></label>
+            <div class="field-row">
+              <label>Quantity (optional)<input name="quantity" type="number" min="0.001" step="0.001"/></label>
+              <label>Unit<input name="unit" maxlength="40" placeholder="bags, kg, tonnes"/></label>
+            </div>
+            <label>Notes<textarea name="notes" maxlength="3000"></textarea></label>
+            <label>Evidence reference (optional)<input name="evidence_reference" maxlength="500" placeholder="Document/photo reference; do not upload secrets"/></label>
+            <p id="activity-message" class="form-message" role="status"></p>
+            <button class="button button-primary" type="submit">Save activity</button>
+          </form>
+          <p><button id="farmer-report-button" class="button button-quiet" type="button">Generate my activity report</button></p>
+          <pre id="farmer-report" class="report-output" hidden></pre>
+        </section>
+
+        <section id="trust-section" class="panel" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">Trust and verification</p><h2>Submit verification evidence</h2></div></div>
+          <form id="verification-form" class="request-form">
+            <label>Verification type<select name="verification_type"><option value="identity">Identity</option><option value="business">Business</option><option value="farm">Farm</option><option value="warehouse">Warehouse</option><option value="product">Product</option></select></label>
+            <label>Evidence reference<input name="evidence_reference" required maxlength="500" placeholder="Secure document reference or evidence ID"/></label>
+            <label>Notes<textarea name="notes" maxlength="2000"></textarea></label>
+            <p id="verification-message" class="form-message" role="status"></p>
+            <button class="button button-primary" type="submit">Submit for review</button>
+          </form>
+          <p class="field-hint">Submissions remain pending until an authorised administrator reviews them. Do not put passwords, bank PINs or full identity numbers in notes.</p>
+          <div id="verification-list" class="request-list"></div>
+        </section>
+
+        <section id="buyer-match-section" class="panel" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">Buyer workspace</p><h2>Verified supplier matching</h2></div></div>
+          <div id="buyer-match-list" class="request-list"></div>
+        </section>
+
+        <section id="opportunities-section" class="panel">
+          <div class="panel-heading"><div><p class="eyebrow">Support directory</p><h2>Agricultural programmes and opportunities</h2></div></div>
+          <p class="muted-copy">Only sourced entries are shown. Check the official programme page before applying; availability and deadlines can change.</p>
+          <div id="opportunity-list" class="request-list"></div>
+        </section>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <span>HarvestLink AI</span>
+      <span>From harvest to market, intelligently.</span>
+    </footer>
+  </body>
+</html>

@@ -187,3 +187,120 @@ def test_workspace_and_static_assets_are_served(client):
     for path in ("/app", "/static/styles.css", "/static/app.js"):
         response = client.get(path)
         assert response.status_code == 200
+
+
+def test_farmer_can_create_farm_and_activity_report(client):
+    headers = register_and_login(client, "records@example.com", "Record Farmer")
+    farm = client.post(
+        "/api/v1/farmer/farms",
+        json={
+            "farm_name": "Family Farm",
+            "location": "Akwanga, Nasarawa State",
+            "farm_size": 2.5,
+            "size_unit": "hectares",
+            "crops": "Maize, sesame",
+        },
+        headers=headers,
+    )
+    assert farm.status_code == 201
+    farm_id = farm.json()["id"]
+    activity = client.post(
+        f"/api/v1/farmer/farms/{farm_id}/activities",
+        json={
+            "activity_type": "harvest",
+            "crop": "Maize",
+            "activity_date": "2026-12-01",
+            "quantity": 12,
+            "unit": "bags",
+            "notes": "Dry season harvest",
+        },
+        headers=headers,
+    )
+    assert activity.status_code == 201
+    report = client.get("/api/v1/farmer/records/report", headers=headers)
+    assert report.status_code == 200
+    assert report.json()["farm_count"] == 1
+    assert report.json()["activity_count"] == 1
+    assert report.json()["share_consent_required"] is True
+
+
+def test_non_farmer_cannot_create_farm(client):
+    headers = register_and_login(client, "buyer-farm@example.com", "Buyer Person")
+    # Change the newly registered user's role only for this test through a second account.
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "buyer-role@example.com",
+            "full_name": "Buyer Role",
+            "password": "secure-pass-123",
+            "role": "buyer",
+        },
+    )
+    assert response.status_code == 201
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "buyer-role@example.com", "password": "secure-pass-123"},
+    )
+    buyer_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    response = client.get("/api/v1/farmer/farms", headers=buyer_headers)
+    assert response.status_code == 403
+
+
+def test_supplier_can_publish_listing_and_submit_verification(client):
+    headers = register_and_login(client, "supplier@example.com", "Supply Partner")
+    listing = client.post(
+        "/api/v1/supplier-listings",
+        json={
+            "commodity": "White sesame",
+            "quantity": 20,
+            "unit": "tonnes",
+            "quality_description": "Machine-cleaned, 99% white sesame",
+            "location": "Lafia, Nasarawa State",
+            "price_per_unit": 1500000,
+            "currency": "NGN",
+        },
+        headers=headers,
+    )
+    assert listing.status_code == 201
+    assert listing.json()["quality_verified"] is False
+    verification = client.post(
+        "/api/v1/trust/verifications",
+        json={
+            "verification_type": "business",
+            "evidence_reference": "CAC-DOC-REF-001",
+            "notes": "Business registration submitted for review",
+        },
+        headers=headers,
+    )
+    assert verification.status_code == 201
+    assert verification.json()["status"] == "pending"
+
+
+def test_buyer_can_only_see_matching_requests_they_own(client):
+    buyer_headers = register_and_login(client, "matchbuyer@example.com", "Match Buyer")
+    login = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "secondbuyer@example.com",
+            "full_name": "Second Buyer",
+            "password": "secure-pass-123",
+            "role": "buyer",
+        },
+    )
+    assert login.status_code == 201
+    second_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "secondbuyer@example.com", "password": "secure-pass-123"},
+    )
+    second_headers = {"Authorization": f"Bearer {second_login.json()['access_token']}"}
+    request = client.post(
+        "/api/v1/sourcing/requests",
+        json=sourcing_request_payload(),
+        headers=second_headers,
+    )
+    assert request.status_code == 201
+    response = client.get(
+        f"/api/v1/sourcing/requests/{request.json()['id']}/matches",
+        headers=buyer_headers,
+    )
+    assert response.status_code == 404

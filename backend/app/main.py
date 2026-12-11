@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from typing import Annotated
 
@@ -20,6 +21,19 @@ from app.routers.sourcing import router as sourcing_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.debug)
+
+# Python Workers currently require serialized synchronous SQLAlchemy access.
+_cloudflare_db_lock = asyncio.Lock()
+
+
+@app.middleware("http")
+async def serialize_cloudflare_database_access(request, call_next):
+    if settings.environment.lower() in {"production", "prod"} and (
+        request.url.path.startswith("/api/") or request.url.path == "/health"
+    ):
+        async with _cloudflare_db_lock:
+            return await call_next(request)
+    return await call_next(request)
 app.include_router(auth_router)
 app.include_router(sourcing_router)
 app.include_router(marketplace_router)

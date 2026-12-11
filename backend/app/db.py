@@ -9,6 +9,10 @@ class Base(DeclarativeBase):
 
 
 def build_engine(url: str):
+    if url.startswith("postgres://"):
+        url = "postgresql+pg8000://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+pg8000://" + url[len("postgresql://"):]
     args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     return create_engine(url, connect_args=args, pool_pre_ping=True)
 

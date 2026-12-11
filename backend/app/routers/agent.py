@@ -1,7 +1,6 @@
 import json
 from typing import Annotated
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -60,7 +59,7 @@ def collect_verified_matches(db: Session, sourcing_request: SourcingRequest):
 
 
 @router.post("/assist")
-def sourcing_agent_assist(
+async def sourcing_agent_assist(
     payload: AgentAssistRequest,
     db: DatabaseSession,
     user: CurrentUser,
@@ -106,22 +105,28 @@ def sourcing_agent_assist(
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{settings.gemini_model}:generateContent"
     )
-    request = Request(
-        endpoint,
-        data=json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 500},
-        }).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": settings.gemini_api_key},
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=20) as response:
-            generated = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise HTTPException(status_code=502, detail="The configured AI provider rejected the request") from exc
-    except (URLError, TimeoutError):
-        raise HTTPException(status_code=502, detail="The AI provider could not be reached") from None
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                endpoint,
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 500},
+                },
+                headers={"x-goog-api-key": settings.gemini_api_key},
+            )
+            response.raise_for_status()
+            generated = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="The configured AI provider rejected the request",
+        ) from exc
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=502,
+            detail="The AI provider could not be reached",
+        ) from None
 
     try:
         explanation = generated["candidates"][0]["content"]["parts"][0]["text"]

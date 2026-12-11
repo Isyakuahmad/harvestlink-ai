@@ -16,6 +16,7 @@
     />
     <link rel="stylesheet" href="/static/styles.css" />
     <script src="/static/app.js" defer></script>
+    <script src="/static/modules.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -376,6 +377,11 @@
           </form>
           <p class="field-hint">Submissions remain pending until an authorised administrator reviews them. Do not put passwords, bank PINs or full identity numbers in notes.</p>
           <div id="verification-list" class="request-list"></div>
+        </section>
+
+        <section id="buyer-match-section" class="panel" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">Buyer workspace</p><h2>Verified supplier matching</h2></div></div>
+          <div id="buyer-match-list" class="request-list"></div>
         </section>
 
         <section id="opportunities-section" class="panel">

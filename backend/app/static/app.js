@@ -197,6 +197,7 @@ async function refreshRequests() {
 }
 
 async function enterWorkspace(user) {
+  window.dispatchEvent(new CustomEvent("harvestlink:workspace-ready", {detail: user}));
   accountName.textContent = user.full_name;
   accountMenu.hidden = false;
   authView.hidden = true;

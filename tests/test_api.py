@@ -4,7 +4,7 @@ from app.main import app
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-from app.models import AgriculturalOpportunity, SupplierListing, TrustVerification, User
+from app.models import User
 
 
 def register_and_login(client, email, full_name):

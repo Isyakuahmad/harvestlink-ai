@@ -12,12 +12,18 @@ from app import models as _models  # noqa: F401
 from app.core.config import get_settings
 from app.db import Base, engine, get_db
 from app.routers.auth import router as auth_router
+from app.routers.farmer import router as farmer_router
+from app.routers.marketplace import router as marketplace_router
+from app.routers.opportunities import router as opportunities_router
 from app.routers.sourcing import router as sourcing_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.debug)
 app.include_router(auth_router)
 app.include_router(sourcing_router)
+app.include_router(marketplace_router)
+app.include_router(farmer_router)
+app.include_router(opportunities_router)
 DatabaseSession = Annotated[Session, Depends(get_db)]
 static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")

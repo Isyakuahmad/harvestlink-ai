@@ -1,6 +1,6 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
-from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 

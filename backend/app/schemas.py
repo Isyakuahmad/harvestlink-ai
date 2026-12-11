@@ -200,3 +200,10 @@ class OpportunityCreate(BaseModel):
     source_url: str = Field(min_length=8, max_length=500)
     deadline: date | None = None
     status: Literal["active", "expired", "unconfirmed"] = "unconfirmed"
+
+    @field_validator("source_url")
+    @classmethod
+    def require_http_source(cls, value):
+        if not value.startswith(("https://", "http://")):
+            raise ValueError("source_url must use http or https")
+        return value

@@ -104,7 +104,7 @@ def sourcing_agent_assist(
     )
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
+        f"{settings.gemini_model}:generateContent"
     )
     request = Request(
         endpoint,
@@ -112,7 +112,7 @@ def sourcing_agent_assist(
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 500},
         }).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": settings.gemini_api_key},
         method="POST",
     )
     try:

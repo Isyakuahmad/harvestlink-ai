@@ -152,7 +152,7 @@ def find_matches(
                 "Available quantity meets or exceeds the requested quantity.",
                 "Unit matches exactly (case-insensitive).",
                 "Supplier identity or business verification is approved.",
-                "Listing quality was reviewed by an administrator.",
+                "Listing quality evidence was reviewed by an administrator; compliance with every buyer specification still requires human confirmation.",
                 "Location passed the basic text comparison.",
                 "Supplier must reconfirm current stock, price, quality and delivery before any deal.",
             ],

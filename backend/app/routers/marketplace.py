@@ -41,7 +41,14 @@ def create_listing(payload: SupplierListingCreate, db: DatabaseSession, user: Cu
 def list_listings(db: DatabaseSession, user: CurrentUser):
     query = db.query(SupplierListing).filter(SupplierListing.status == "available")
     if user.role == "buyer":
-        return query.order_by(SupplierListing.created_at.desc()).all()
+        verified_supplier_ids = db.query(TrustVerification.user_id).filter(
+            TrustVerification.status == "approved",
+            TrustVerification.verification_type.in_(["identity", "business"]),
+        )
+        return query.filter(
+            SupplierListing.quality_verified.is_(True),
+            SupplierListing.supplier_id.in_(verified_supplier_ids),
+        ).order_by(SupplierListing.created_at.desc()).all()
     return query.filter(SupplierListing.supplier_id == user.id).order_by(
         SupplierListing.created_at.desc()
     ).all()

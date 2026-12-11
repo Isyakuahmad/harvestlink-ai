@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import models as _models  # noqa: F401
 from app.core.config import get_settings
 from app.db import Base, engine, get_db
+from app.routers.agent import router as agent_router
 from app.routers.auth import router as auth_router
 from app.routers.farmer import router as farmer_router
 from app.routers.marketplace import router as marketplace_router
@@ -24,6 +25,7 @@ app.include_router(sourcing_router)
 app.include_router(marketplace_router)
 app.include_router(farmer_router)
 app.include_router(opportunities_router)
+app.include_router(agent_router)
 DatabaseSession = Annotated[Session, Depends(get_db)]
 static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")

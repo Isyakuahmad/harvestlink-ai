@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,10 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 def create_dev_schema():
     if settings.environment == "development":
         Base.metadata.create_all(bind=engine)
+        columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        if "is_admin" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE"))
 
 
 @app.get("/")

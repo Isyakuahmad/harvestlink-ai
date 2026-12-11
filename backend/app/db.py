@@ -23,3 +23,20 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def configure_database(url: str):
+    """Rebind the session factory to a persistent database supplied by the host runtime."""
+    global engine
+    if url.startswith("postgres://"):
+        url = "postgresql+pg8000://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+pg8000://" + url[len("postgresql://"):]
+    new_engine = create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_size=1,
+        max_overflow=0,
+    )
+    SessionLocal.configure(bind=new_engine)
+    engine = new_engine

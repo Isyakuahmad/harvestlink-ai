@@ -277,7 +277,7 @@ def test_supplier_can_publish_listing_and_submit_verification(client):
 
 
 def test_buyer_can_only_see_matching_requests_they_own(client):
-    buyer_headers = register_and_login(client, "matchbuyer@example.com", "Match Buyer")
+    buyer_headers = register_role_and_login(client, "matchbuyer@example.com", "Match Buyer", "buyer")
     login = client.post(
         "/api/v1/auth/register",
         json={
@@ -304,3 +304,17 @@ def test_buyer_can_only_see_matching_requests_they_own(client):
         headers=buyer_headers,
     )
     assert response.status_code == 404
+
+
+def register_role_and_login(client, email, full_name, role):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "full_name": full_name, "password": "secure-pass-123", "role": role},
+    )
+    assert response.status_code == 201
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "secure-pass-123"},
+    )
+    assert login.status_code == 200
+    return {"Authorization": "Bearer " + login.json()["access_token"]}

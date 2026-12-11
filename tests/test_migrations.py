@@ -1,8 +1,9 @@
 from pathlib import Path
 
 from alembic.config import Config
-from alembic import command
 from sqlalchemy import create_engine, inspect
+
+from alembic import command
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -796,3 +796,35 @@ textarea:focus {
     padding: 12px 16px;
   }
 }
+
+
+#supplier-section,
+#farmer-section,
+#trust-section,
+#opportunities-section,
+#buyer-match-section {
+  margin-top: 18px;
+}
+#supplier-section hr,
+#farmer-section hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.report-output {
+  max-height: 420px;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.match-output {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}

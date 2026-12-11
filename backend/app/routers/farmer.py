@@ -105,4 +105,3 @@ def farmer_activity_report(db: DatabaseSession, user: CurrentUser):
         ],
         "share_consent_required": True,
     }
-}

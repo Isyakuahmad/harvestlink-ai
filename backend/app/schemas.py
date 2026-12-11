@@ -189,3 +189,14 @@ class MatchPublic(BaseModel):
     listing: SupplierListingPublic
     match_status: str
     checks: list[str]
+
+
+class OpportunityCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=200)
+    programme_type: Literal["grant", "loan", "training", "subsidy", "other"]
+    description: str = Field(min_length=5, max_length=4000)
+    eligibility: str = Field(min_length=5, max_length=3000)
+    source_name: str = Field(min_length=2, max_length=160)
+    source_url: str = Field(min_length=8, max_length=500)
+    deadline: date | None = None
+    status: Literal["active", "expired", "unconfirmed"] = "unconfirmed"

@@ -1,14 +1,13 @@
 import os
 
-from app import models  # noqa: F401
-from app.db import Base, engine, configure_database
+from app import db, models  # noqa: F401
 
-if not os.environ.get("DATABASE_URL"):
+database_url = os.environ.get("DATABASE_URL", "")
+if not database_url:
     raise SystemExit("Set DATABASE_URL to the target database before running this script.")
 
-if os.environ["DATABASE_URL"].startswith(("postgres://", "postgresql://")):
-    configure_database(os.environ["DATABASE_URL"])
-    from app.db import engine
+if database_url.startswith(("postgres://", "postgresql://")):
+    db.configure_database(database_url)
 
-Base.metadata.create_all(bind=engine)
+db.Base.metadata.create_all(bind=db.engine)
 print("Database tables created or already present.")

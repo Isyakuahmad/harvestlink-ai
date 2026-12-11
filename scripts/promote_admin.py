@@ -1,5 +1,4 @@
 import argparse
-
 import os
 
 from app.db import SessionLocal, configure_database

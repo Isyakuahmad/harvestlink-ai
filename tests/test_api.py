@@ -225,7 +225,6 @@ def test_farmer_can_create_farm_and_activity_report(client):
 
 
 def test_non_farmer_cannot_create_farm(client):
-    headers = register_and_login(client, "buyer-farm@example.com", "Buyer Person")
     # Change the newly registered user's role only for this test through a second account.
     response = client.post(
         "/api/v1/auth/register",

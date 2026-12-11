@@ -38,7 +38,9 @@ def create_dev_schema():
         columns = {column["name"] for column in inspect(engine).get_columns("users")}
         if "is_admin" not in columns:
             with engine.begin() as connection:
-                connection.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE"))
+                connection.execute(
+                    text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE")
+                )
 
 
 @app.get("/")

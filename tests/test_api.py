@@ -4,6 +4,8 @@ from app.main import app
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from app.models import AgriculturalOpportunity, SupplierListing, TrustVerification, User
+
 
 def register_and_login(client, email, full_name):
     response = client.post(
@@ -51,9 +53,11 @@ def client(tmp_path):
             db.close()
 
     app.dependency_overrides[get_db] = override_db
+    app.state.test_session_factory = factory
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    del app.state.test_session_factory
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
@@ -317,3 +321,145 @@ def register_role_and_login(client, email, full_name, role):
     )
     assert login.status_code == 200
     return {"Authorization": "Bearer " + login.json()["access_token"]}
+
+
+def test_only_fully_reviewed_supplier_is_returned_as_buyer_match(client):
+    buyer_headers = register_role_and_login(client, "realbuyer@example.com", "Real Buyer", "buyer")
+    supplier_headers = register_role_and_login(
+        client, "verifiedsupplier@example.com", "Verified Supplier", "aggregator"
+    )
+    admin_headers = register_role_and_login(client, "reviewadmin@example.com", "Review Admin", "aggregator")
+
+    request = client.post(
+        "/api/v1/sourcing/requests",
+        json=sourcing_request_payload(
+            commodity="White sesame",
+            quantity=10,
+            unit="tonnes",
+            sourcing_location="Lafia, Nasarawa State",
+        ),
+        headers=buyer_headers,
+    )
+    assert request.status_code == 201
+
+    listing = client.post(
+        "/api/v1/supplier-listings",
+        json={
+            "commodity": "White sesame",
+            "quantity": 20,
+            "unit": "tonnes",
+            "quality_description": "Machine-cleaned export grade",
+            "location": "Lafia, Nasarawa State",
+            "price_per_unit": 1500000,
+            "currency": "NGN",
+        },
+        headers=supplier_headers,
+    )
+    assert listing.status_code == 201
+
+    evidence = client.post(
+        "/api/v1/trust/verifications",
+        json={
+            "verification_type": "business",
+            "evidence_reference": "CAC-REF-VERIFICATION-01",
+            "notes": "Business evidence submitted",
+        },
+        headers=supplier_headers,
+    )
+    assert evidence.status_code == 201
+
+    # Public registration never grants administrator privileges.
+    factory = app.state.test_session_factory
+    with factory() as db:
+        admin = db.query(User).filter(User.email == "reviewadmin@example.com").one()
+        admin.is_admin = True
+        db.commit()
+
+    admin_verification = client.post(
+        f"/api/v1/admin/trust/verifications/{evidence.json()['id']}/review",
+        json={"status": "approved", "reviewer_note": "Evidence checked for this test."},
+        headers=admin_headers,
+    )
+    assert admin_verification.status_code == 200
+    quality = client.post(
+        f"/api/v1/admin/supplier-listings/{listing.json()['id']}/quality-review",
+        params={"approved": "true"},
+        headers=admin_headers,
+    )
+    assert quality.status_code == 200
+
+    matches = client.get(
+        f"/api/v1/sourcing/requests/{request.json()['id']}/matches",
+        headers=buyer_headers,
+    )
+    assert matches.status_code == 200
+    assert len(matches.json()) == 1
+    assert matches.json()[0]["listing"]["id"] == listing.json()["id"]
+    assert matches.json()[0]["match_status"] == "verified_candidate_pending_direct_confirmation"
+
+
+def test_unverified_supplier_never_appears_in_buyer_listing_feed(client):
+    buyer_headers = register_role_and_login(client, "feedbuyer@example.com", "Feed Buyer", "buyer")
+    supplier_headers = register_role_and_login(
+        client, "unverifiedsupplier@example.com", "Unverified Supplier", "aggregator"
+    )
+    listing = client.post(
+        "/api/v1/supplier-listings",
+        json={
+            "commodity": "Ginger",
+            "quantity": 5,
+            "unit": "tonnes",
+            "quality_description": "Dried split ginger",
+            "location": "Nasarawa",
+        },
+        headers=supplier_headers,
+    )
+    assert listing.status_code == 201
+    feed = client.get("/api/v1/supplier-listings", headers=buyer_headers)
+    assert feed.status_code == 200
+    assert feed.json() == []
+
+
+def test_admin_can_publish_opportunity_and_non_admin_cannot(client):
+    user_headers = register_role_and_login(client, "directoryuser@example.com", "Directory User", "farmer")
+    payload = {
+        "title": "Example agricultural training",
+        "programme_type": "training",
+        "description": "A test entry for agricultural training.",
+        "eligibility": "Farmers in the selected programme area.",
+        "source_name": "Official programme source",
+        "source_url": "https://example.gov.ng/programme",
+        "status": "active",
+    }
+    denied = client.post("/api/v1/opportunities/admin", json=payload, headers=user_headers)
+    assert denied.status_code == 403
+
+    factory = app.state.test_session_factory
+    with factory() as db:
+        user = db.query(User).filter(User.email == "directoryuser@example.com").one()
+        user.is_admin = True
+        db.commit()
+    created = client.post("/api/v1/opportunities/admin", json=payload, headers=user_headers)
+    assert created.status_code == 201
+    assert created.json()["status"] == "active"
+    assert created.json()["verified_at"] is not None
+    public = client.get("/api/v1/opportunities", headers=user_headers)
+    assert public.status_code == 200
+    assert any(item["title"] == payload["title"] for item in public.json())
+
+
+def test_storage_and_logistics_roles_cannot_publish_supplier_listings(client):
+    for role, email in [("storage_operator", "store@example.com"), ("logistics_provider", "truck@example.com")]:
+        headers = register_role_and_login(client, email, role, role)
+        response = client.post(
+            "/api/v1/supplier-listings",
+            json={
+                "commodity": "Maize",
+                "quantity": 10,
+                "unit": "tonnes",
+                "quality_description": "Dry maize",
+                "location": "Lafia",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 403

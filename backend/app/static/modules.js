@@ -1,7 +1,5 @@
-document.addEventListener("DOMContentLoaded", async () => {
-  if (!sessionStorage.getItem("harvestlink_access_token")) return;
-  let user;
-  try { user = await apiRequest("/api/v1/auth/me"); } catch { return; }
+window.addEventListener("harvestlink:workspace-ready", async (event) => {
+  const user = event.detail;
 
   const supplierPanel = document.querySelector("#supplier-section");
   const farmerPanel = document.querySelector("#farmer-section");

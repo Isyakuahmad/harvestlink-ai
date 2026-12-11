@@ -136,7 +136,7 @@ npx wrangler secret put SECRET_KEY
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-**Deployment is not yet verified.** The Python Workers runtime supports packages that have compatible Pyodide/PyEmscripten wheels; validate every dependency (especially password-hashing dependencies) with `pywrangler dev` before production. The current Worker entrypoint expects a Hyperdrive binding and a persistent PostgreSQL database. SQLite is for local development only.
+**Deployment is not yet verified.** The Python Workers runtime supports packages that have compatible Pyodide/PyEmscripten wheels; validate every dependency (especially password-hashing dependencies) with `pywrangler dev` before production. The current Worker entrypoint reads the documented Python Hyperdrive fields (`host`, `port`, `user`, `password`, `database`) and builds a `pg8000` SQLAlchemy URL. It serializes API database requests with an async lock because Cloudflare currently requires serialized synchronous SQLAlchemy access. Gemini calls use asynchronous `httpx`, which is more suitable for the Workers network runtime. SQLite is for local development only.
 
 ## Important implementation limits before production
 

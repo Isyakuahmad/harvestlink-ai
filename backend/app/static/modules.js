@@ -7,6 +7,7 @@ window.addEventListener("harvestlink:workspace-ready", async (event) => {
   supplierPanel.hidden = !["farmer", "trader", "aggregator"].includes(user.role);
   farmerPanel.hidden = user.role !== "farmer";
   trustPanel.hidden = false;
+  document.querySelector("#buyer-match-section").hidden = user.role !== "buyer";
 
   const message = (id, text, error = false) => {
     const node = document.querySelector(id);

@@ -5,6 +5,7 @@ import json
 import pytest
 from app.db import Base, build_engine, get_db
 from app.main import app
+from app.routers.whatsapp_farmer import _is_symptom_report
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -158,3 +159,15 @@ def test_whatsapp_webhook_verification_challenge(client):
     )
     assert response.status_code == 200
     assert response.text == "challenge-123"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("I sprayed insecticide on my maize", False),
+    ("I bought insecticide for my rice", False),
+    ("We sprayed the maize for armyworms", False),
+    ("I saw worms on my maize", True),
+    ("My tomato leaves have yellow spots", True),
+    ("I sprayed my maize but the leaves still have holes", True),
+])
+def test_farm_actions_are_not_mistaken_for_disease_reports(text, expected):
+    assert _is_symptom_report(text) is expected

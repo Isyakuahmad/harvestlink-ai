@@ -57,6 +57,20 @@ def test_aggregator_offer_accept_reserves_and_prevents_oversell(tmp_path, monkey
         assert stock.status_code == 201, stock.text
         lot_id = stock.json()["id"]
 
+        storer = verified_buyer("storer@example.com", "Storer", "storage_operator")
+        profile = client.post("/api/v1/storage/profile", headers=storer, json={
+            "facility_name": "Lafia Store", "location": "Lafia",
+            "capacity_kg": 50000, "accepted_commodities": ["sesame"],
+        })
+        assert profile.status_code == 201, profile.text
+        booking = {"stock_lot_id": lot_id, "quantity_kg": 6000}
+        stranger = client.post("/api/v1/storage/bookings", headers=buyer_a, json=booking)
+        assert stranger.status_code == 404, stranger.text
+        owner = client.post("/api/v1/storage/bookings", headers=aggregator, json=booking)
+        assert owner.status_code == 201, owner.text
+        too_much = client.post("/api/v1/storage/bookings", headers=aggregator, json=booking)
+        assert too_much.status_code == 422, too_much.text
+
         offers = []
         for buyer, email in ((buyer_a, "buyer-a"), (buyer_b, "buyer-b")):
             response = client.post(f"/api/v1/aggregator/stock/{lot_id}/offers",

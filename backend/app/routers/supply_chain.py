@@ -132,6 +132,7 @@ def request_storage(payload: StorageBookingCreate, db: Db, user: CurrentUser):
     lot = db.query(AggregatorStockLot).filter(
         AggregatorStockLot.id == payload.stock_lot_id,
         AggregatorStockLot.status == "available",
+        AggregatorStockLot.aggregator_user_id == user.id,
     ).first()
     if lot is None:
         raise HTTPException(status_code=404, detail="Available aggregator stock not found")
@@ -139,7 +140,11 @@ def request_storage(payload: StorageBookingCreate, db: Db, user: CurrentUser):
         raise HTTPException(status_code=403, detail="A verified marketplace participant is required")
     if _buyer_type(db, user.id) == "storage_operator":
         raise HTTPException(status_code=403, detail="Storage operators cannot request storage for stock")
-    if payload.quantity_kg > lot.quantity * (1000 if lot.unit == "tonne" else 1):
+    already_booked = db.query(func.coalesce(func.sum(StorageBooking.quantity_kg), 0)).filter(
+        StorageBooking.stock_lot_id == lot.id,
+        StorageBooking.status.in_(["requested", "accepted"]),
+    ).scalar()
+    if already_booked + payload.quantity_kg > lot.quantity * (1000 if lot.unit == "tonne" else 1):
         raise HTTPException(status_code=422, detail="Storage quantity exceeds stock quantity")
     operators = db.query(StorageOperatorProfile).all()
     compatible = None

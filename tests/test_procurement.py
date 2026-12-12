@@ -203,3 +203,54 @@ def test_buyer_interest_farmer_response_and_confirmed_transaction(client):
     )
     assert delivered.status_code == 200, delivered.text
     assert delivered.json()["status"] == "delivered"
+
+
+def test_one_listing_cannot_be_sold_twice(client):
+    farmer = account(client, "farmer@example.com", "Farmer Demo")
+    buyers = [account(client, f"buyer{n}@example.com", "Buyer Demo", buyer=True) for n in (1, 2, 3)]
+    admin_login = client.post("/api/v1/auth/login", json={
+        "email": "admin@example.com", "password": "secure-pass-123",
+    })
+    admin = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    for buyer in buyers:
+        client.post("/api/v1/buyer-requirements", headers=buyer, json={
+            "crop_name": "sesame", "min_quantity": 1, "unit": "tonne", "location": "Nasarawa",
+        })
+    offer = client.post(
+        "/api/v1/workflows/produce-offers",
+        headers={**farmer, "Idempotency-Key": "oversell-offer-key"},
+        json={
+            "crop_name": "sesame", "quantity": 3, "unit": "tonne",
+            "quality_description": "Clean dry sesame", "location": "Lafia, Nasarawa",
+            "available_on": (date.today() + timedelta(days=10)).isoformat(),
+        },
+    )
+    run_pending_once(client.app.state.workflow_session_factory)
+    run_id = offer.json()["workflow_run_id"]
+    listing_id = client.get(f"/api/v1/workflows/{run_id}", headers=farmer).json()["listing_id"]
+    approve_listing(client, admin, listing_id)
+
+    def accepted_interest(buyer):
+        match_id = client.get("/api/v1/marketplace/matches", headers=buyer).json()[0]["match_id"]
+        interest = client.post(
+            f"/api/v1/marketplace/matches/{match_id}/interest", headers=buyer, json={}
+        ).json()
+        client.post(
+            f"/api/v1/interests/{interest['id']}/response",
+            headers=farmer, json={"decision": "accept"},
+        )
+        return interest["id"]
+
+    def propose(buyer, interest_id):
+        return client.post(f"/api/v1/interests/{interest_id}/terms", headers=buyer, json={
+            "quantity": 2, "unit": "tonne", "price_per_unit": 1500000, "currency": "NGN",
+            "delivery_location": "Lafia warehouse",
+            "delivery_date": (date.today() + timedelta(days=20)).isoformat(),
+        })
+
+    interests = [accepted_interest(buyer) for buyer in buyers]
+    first = propose(buyers[0], interests[0]).json()["id"]
+    second = propose(buyers[1], interests[1]).json()["id"]
+    assert client.post(f"/api/v1/transactions/{first}/confirm", headers=farmer).status_code == 200
+    assert client.post(f"/api/v1/transactions/{second}/confirm", headers=farmer).status_code == 409
+    assert propose(buyers[2], interests[2]).status_code == 422

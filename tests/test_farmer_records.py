@@ -3,13 +3,13 @@ from datetime import date
 import pytest
 from app.db import Base, build_engine, get_db
 from app.main import app
+from conftest import make_admin
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     from app.core.config import get_settings
     get_settings.cache_clear()
     engine = build_engine(f"sqlite:///{tmp_path / 'farm-records.db'}")
@@ -145,7 +145,7 @@ def test_only_admin_can_mark_evidence_independently_verified(client):
     )
     assert denied.status_code == 403
 
-    register(client, "admin@example.com", "Admin User")
+    make_admin()
     admin_headers = login(client, "admin@example.com")
     verified = client.post(
         f"/api/v1/farm-records/admin/evidence/{evidence_id}/verify",

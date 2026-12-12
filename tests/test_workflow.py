@@ -5,13 +5,13 @@ from app.db import Base, build_engine, get_db
 from app.main import app
 from app.models import User, WorkflowRun
 from app.workflow_execution import run_pending_once
+from conftest import make_admin
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     from app.core.config import get_settings
     get_settings.cache_clear()
     engine = build_engine(f"sqlite:///{tmp_path / 'workflow.db'}")
@@ -44,10 +44,7 @@ def register_and_login(client, email, full_name):
             "phone": "+2348000000000", "location": "Nasarawa",
         })
         assert response.status_code == 201, response.text
-        admin_registration = client.post("/api/v1/auth/register", json={
-            "email": "admin@example.com", "full_name": "Test Admin", "password": password,
-        })
-        assert admin_registration.status_code in {201, 409}
+        make_admin(password)
         admin_login = client.post("/api/v1/auth/login", json={
             "email": "admin@example.com", "password": password,
         })

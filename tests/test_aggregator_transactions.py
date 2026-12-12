@@ -1,11 +1,11 @@
 from app.db import Base, build_engine, get_db
 from app.main import app
+from conftest import make_admin
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 
 def test_aggregator_offer_accept_reserves_and_prevents_oversell(tmp_path, monkeypatch):
-    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     from app.core.config import get_settings
     get_settings.cache_clear()
     engine = build_engine(f"sqlite:///{tmp_path / 'aggregator-deals.db'}")
@@ -22,10 +22,7 @@ def test_aggregator_offer_accept_reserves_and_prevents_oversell(tmp_path, monkey
     app.dependency_overrides[get_db] = override_db
     with TestClient(app) as client:
         password = "secure-pass-123"
-        admin_register = client.post("/api/v1/auth/register", json={
-            "email": "admin@example.com", "full_name": "Admin", "password": password,
-        })
-        assert admin_register.status_code in {201, 409}
+        make_admin(password)
         admin_login = client.post("/api/v1/auth/login", json={
             "email": "admin@example.com", "password": password,
         })

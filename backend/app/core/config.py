@@ -1,4 +1,5 @@
 from functools import lru_cache
+from secrets import token_urlsafe
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,7 +13,6 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     access_token_expire_minutes: int = 30
     cors_origins: str = "http://localhost:3000"
-    admin_emails: str = ""
     whatsapp_verify_token: str = ""
     whatsapp_app_secret: str = ""
     whatsapp_access_token: str = ""
@@ -44,17 +44,21 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self):
-        if self.environment == "production":
-            normalized_secret = self.secret_key.strip().lower()
-            unsafe_markers = ("change-me", "replace-with", "your-secret", "example")
-            if len(self.secret_key) < 32 or any(
-                marker in normalized_secret for marker in unsafe_markers
-            ):
+        normalized_secret = self.secret_key.strip().lower()
+        unsafe_markers = ("change-me", "replace-with", "your-secret", "example")
+        placeholder = not normalized_secret or any(
+            marker in normalized_secret for marker in unsafe_markers
+        )
+        if self.environment in {"staging", "production"}:
+            if len(self.secret_key) < 32 or placeholder:
                 raise ValueError(
-                    "production requires a strong SECRET_KEY of at least 32 characters"
+                    f"{self.environment} requires a strong SECRET_KEY of at least 32 characters"
                 )
             if self.debug:
-                raise ValueError("DEBUG must be false in production")
+                raise ValueError(f"DEBUG must be false in {self.environment}")
+        elif placeholder:
+            # Never sign tokens with a public value. Logins reset when the server restarts.
+            self.secret_key = token_urlsafe(48)
         return self
 
 

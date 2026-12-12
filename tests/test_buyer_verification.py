@@ -4,13 +4,13 @@ import pytest
 from app.db import Base, build_engine, get_db
 from app.main import app
 from app.workflow_execution import run_pending_once
+from conftest import make_admin
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     from app.core.config import get_settings
     get_settings.cache_clear()
     engine = build_engine(f"sqlite:///{tmp_path / 'review.db'}")
@@ -69,7 +69,7 @@ def decide(client, admin_headers, case_id, decision="approve", reason="Documents
 def test_buyer_onboarding_requires_admin_approval_before_demand(client):
     response = buyer_register(client)
     assert response.status_code == 201, response.text
-    register(client, "admin@example.com", "Admin User")
+    make_admin()
     buyer_headers = login(client, "buyer@example.com")
     requirement = client.post("/api/v1/buyer-requirements", headers=buyer_headers, json={
         "crop_name": "maize", "min_quantity": 5, "unit": "tonne", "location": "Kano",
@@ -90,7 +90,7 @@ def test_buyer_onboarding_requires_admin_approval_before_demand(client):
 def test_farmer_listing_needs_identity_then_listing_approval(client):
     register(client, "farmer@example.com", "Farmer One")
     farmer_headers = login(client, "farmer@example.com")
-    register(client, "admin@example.com", "Admin User")
+    make_admin()
     admin = login(client, "admin@example.com")
     offer = client.post("/api/v1/workflows/produce-offers", headers={**farmer_headers, "Idempotency-Key": "verification-offer-key"}, json={
         "crop_name": "maize", "quantity": 2, "unit": "tonne",
@@ -120,7 +120,7 @@ def test_farmer_listing_needs_identity_then_listing_approval(client):
 def test_non_admin_cannot_review_and_rejection_is_audited(client):
     register(client, "farmer2@example.com", "Farmer Two")
     farmer_headers = login(client, "farmer2@example.com")
-    register(client, "admin@example.com", "Admin User")
+    make_admin()
     response = client.get("/api/v1/admin/verification-cases", headers=farmer_headers)
     assert response.status_code == 403
     admin = login(client, "admin@example.com")
@@ -138,3 +138,12 @@ def test_public_registration_cannot_select_admin_or_buyer_role(client):
     })
     assert response.status_code == 201
     assert response.json()["role"] == "farmer"
+
+
+def test_public_registration_never_grants_admin(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
+    assert register(client, "admin@example.com", "Impostor")["role"] == "farmer"
+    headers = login(client, "admin@example.com")
+    assert client.get("/api/v1/admin/verification-cases", headers=headers).status_code == 403
+    make_admin()  # Must not promote the account that already exists.
+    assert client.get("/api/v1/admin/verification-cases", headers=headers).status_code == 403

@@ -6,7 +6,8 @@ from pydantic import ValidationError
 def test_development_settings_keep_safe_local_defaults():
     settings = Settings(_env_file=None)
     assert settings.environment == "development"
-    assert settings.secret_key == "change-me-in-production"
+    assert settings.secret_key != "change-me-in-production"
+    assert len(settings.secret_key) >= 32
 
 
 def test_production_accepts_strong_secret_and_debug_disabled():

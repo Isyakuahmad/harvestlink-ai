@@ -11,7 +11,6 @@ from sqlalchemy.orm import sessionmaker
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     monkeypatch.setenv("WHATSAPP_APP_SECRET", "test-meta-app-secret")
     monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "test-verify-token")
     from app.core.config import get_settings

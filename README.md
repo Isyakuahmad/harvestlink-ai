@@ -57,7 +57,16 @@ Clients must reuse the same `Idempotency-Key` when retrying the same HTTP reques
 - Every decision is recorded in the audit log.
 - Rejected users/listings remain blocked.
 
-Configure trusted administrator email addresses using `ADMIN_EMAILS=admin@example.com` before the administrator logs in. The allowlist is server configuration; public registration cannot choose the admin role. For an existing account, set the allowlisted email and sign in again to apply the role. Never expose admin email allowlists in client code.
+Create the administrator from the server, after running `alembic upgrade head`:
+
+```bash
+cd backend
+python -m app.create_admin admin@example.com
+```
+
+With Docker Compose: `docker compose exec api python -m app.create_admin admin@example.com`.
+The command asks for a password. It will not promote an existing account, and public
+registration never creates an administrator.
 
 Listings and buyer contact remain gated; approval records do not themselves send messages, publish data externally, or make commercial commitments.
 
@@ -115,7 +124,7 @@ ruff check .
 pytest
 ```
 
-Never commit credentials. Replace SECRET_KEY before deployment. Public registration never accepts a role field. Admin role is assigned only from the server-side `ADMIN_EMAILS` allowlist.
+Never commit credentials. Replace SECRET_KEY before deployment. Public registration never accepts a role field. Admin accounts are created only with `python -m app.create_admin` on the server.
 
 
 ## WhatsApp Farmer Agent, plant health and climate

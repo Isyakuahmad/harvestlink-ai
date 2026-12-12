@@ -15,11 +15,16 @@ Open `http://localhost:8000/dashboard`. API reference: `http://localhost:8000/do
 
 ## 2. Create the demo administrator
 
-Set `ADMIN_EMAILS=admin@example.com` before starting the API. Use the API docs to call `POST /api/v1/auth/register` with:
+Create the administrator from the server, after running `alembic upgrade head`:
 
-- Email: `admin@example.com`
-- Name: `Demo Administrator`
-- Password: `DemoOnly-ChangeThis-123!`
+```bash
+cd backend
+python -m app.create_admin admin@example.com
+```
+
+With Docker Compose: `docker compose exec api python -m app.create_admin admin@example.com`.
+The command asks for a password. It will not promote an existing account, and public
+registration never creates an administrator. For this demo use `DemoOnly-ChangeThis-123!`.
 
 Sign in to `/dashboard` as this administrator. Keep this password for local demo use only; replace it for any shared environment.
 

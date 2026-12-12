@@ -16,7 +16,6 @@ Copy `.env.example` to `.env` and set:
 | `DATABASE_URL` | `sqlite:////data/harvestlink.db` when using the Docker volume below |
 | `SECRET_KEY` | Unique random secret of at least 32 characters; never use the example value |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Keep short; default is 30 |
-| `ADMIN_EMAILS` | Comma-separated email addresses allowed to register as administrators |
 | `WHATSAPP_VERIFY_TOKEN` | Optional; set only when configuring the Meta webhook |
 | `WHATSAPP_APP_SECRET` | Optional Meta app secret; store as a secret |
 | `WHATSAPP_ACCESS_TOKEN` | Optional Meta access token; store as a secret |
@@ -53,7 +52,16 @@ The image includes the Alembic configuration and migration directory. The dashbo
 
 ## Administrator bootstrap
 
-Set `ADMIN_EMAILS` before starting the application. Register that address through `POST /api/v1/auth/register` in `/docs`, then sign in to the dashboard and review pending verification cases. Do not use the administrator account for ordinary farmer, buyer or provider activity.
+Create the administrator from the server, after running `alembic upgrade head`:
+
+```bash
+cd backend
+python -m app.create_admin admin@example.com
+```
+
+With Docker Compose: `docker compose exec api python -m app.create_admin admin@example.com`.
+The command asks for a password. It will not promote an existing account, and public
+registration never creates an administrator. Then sign in and review pending verification cases. Do not use the administrator account for farmer, buyer or provider activity.
 
 ## Database operations
 

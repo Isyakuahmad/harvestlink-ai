@@ -1,0 +1,315 @@
+diff --git a/backend/app/routers/procurement.py b/backend/app/routers/procurement.py
+index 5a72a42..1255097 100644
+--- a/backend/app/routers/procurement.py
++++ b/backend/app/routers/procurement.py
+@@ -3,6 +3,7 @@ from typing import Annotated
+ 
+ from fastapi import APIRouter, Depends, HTTPException
+ from pydantic import BaseModel, Field, field_validator
++from sqlalchemy import update
+ from sqlalchemy.orm import Session
+ 
+ from app.db import get_db
+@@ -72,6 +73,23 @@ def _transaction_view(item: ProcurementTransaction, user_id: int) -> dict:
+     }
+ 
+ 
++def _to_kg(quantity: float, unit: str) -> float:
++    return quantity * (1000 if unit == "tonne" else 1)
++
++
++def _remaining_kg(db: Session, listing: ProduceListing) -> float:
++    """Listed quantity minus what confirmed transactions have already committed."""
++    committed = db.query(ProcurementTransaction).filter(
++        ProcurementTransaction.listing_id == listing.id,
++        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
++    ).all()
++    sold = sum(
++        _to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])
++        for item in committed
++    )
++    return _to_kg(listing.quantity, listing.unit) - sold
++
++
+ @router.get("/marketplace/matches")
+ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+     if user.role != "buyer" or user.verification_status != "verified":
+@@ -230,10 +248,8 @@ def propose_transaction_terms(
+     farmer = db.query(User).filter(User.id == listing.farmer_user_id).first()
+     if listing.status != "approved" or farmer is None or farmer.verification_status != "verified":
+         raise HTTPException(status_code=409, detail="The produce listing is no longer eligible")
+-    proposed_base_quantity = payload.quantity * (1000 if payload.unit == "tonne" else 1)
+-    listed_base_quantity = listing.quantity * (1000 if listing.unit == "tonne" else 1)
+-    if proposed_base_quantity > listed_base_quantity:
+-        raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the listed quantity")
++    if _to_kg(payload.quantity, payload.unit) > _remaining_kg(db, listing) + 1e-6:
++        raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the unsold quantity")
+     terms = payload.model_dump(mode="json")
+     transaction = ProcurementTransaction(
+         interest_id=interest.id, buyer_user_id=user.id, farmer_user_id=interest.farmer_user_id,
+@@ -266,6 +282,13 @@ def confirm_transaction(transaction_id: int, db: DatabaseSession, user: CurrentU
+         raise HTTPException(status_code=404, detail="Transaction not found")
+     if transaction.status != "terms_proposed":
+         raise HTTPException(status_code=409, detail="Transaction terms are not awaiting confirmation")
++    # A no-op write locks the listing, so two confirmations cannot both pass the check.
++    db.execute(update(ProduceListing).where(ProduceListing.id == transaction.listing_id)
++               .values(quantity=ProduceListing.quantity))
++    listing = db.query(ProduceListing).filter(ProduceListing.id == transaction.listing_id).one()
++    terms = transaction.proposed_terms_json
++    if _to_kg(terms["quantity"], terms["unit"]) > _remaining_kg(db, listing) + 1e-6:
++        raise HTTPException(status_code=409, detail="Not enough unsold quantity remains")
+     transaction.agreed_terms_json = dict(transaction.proposed_terms_json)
+     transaction.status = "confirmed"
+     transaction.confirmed_at = datetime.now(UTC)
+diff --git a/backend/app/routers/supply_chain.py b/backend/app/routers/supply_chain.py
+index a1705d7..0ec6fe9 100644
+--- a/backend/app/routers/supply_chain.py
++++ b/backend/app/routers/supply_chain.py
+@@ -132,6 +132,7 @@ def request_storage(payload: StorageBookingCreate, db: Db, user: CurrentUser):
+     lot = db.query(AggregatorStockLot).filter(
+         AggregatorStockLot.id == payload.stock_lot_id,
+         AggregatorStockLot.status == "available",
++        AggregatorStockLot.aggregator_user_id == user.id,
+     ).first()
+     if lot is None:
+         raise HTTPException(status_code=404, detail="Available aggregator stock not found")
+@@ -139,7 +140,11 @@ def request_storage(payload: StorageBookingCreate, db: Db, user: CurrentUser):
+         raise HTTPException(status_code=403, detail="A verified marketplace participant is required")
+     if _buyer_type(db, user.id) == "storage_operator":
+         raise HTTPException(status_code=403, detail="Storage operators cannot request storage for stock")
+-    if payload.quantity_kg > lot.quantity * (1000 if lot.unit == "tonne" else 1):
++    already_booked = db.query(func.coalesce(func.sum(StorageBooking.quantity_kg), 0)).filter(
++        StorageBooking.stock_lot_id == lot.id,
++        StorageBooking.status.in_(["requested", "accepted"]),
++    ).scalar()
++    if already_booked + payload.quantity_kg > lot.quantity * (1000 if lot.unit == "tonne" else 1):
+         raise HTTPException(status_code=422, detail="Storage quantity exceeds stock quantity")
+     operators = db.query(StorageOperatorProfile).all()
+     compatible = None
+diff --git a/backend/app/routers/whatsapp_farmer.py b/backend/app/routers/whatsapp_farmer.py
+index 437827a..4e4c437 100644
+--- a/backend/app/routers/whatsapp_farmer.py
++++ b/backend/app/routers/whatsapp_farmer.py
+@@ -127,6 +127,28 @@ def _parse_activity(text: str) -> dict | None:
+     }
+ 
+ 
++_DAMAGE = re.compile(
++    r"\b(yellow(ing)?|wilt(s|ed|ing)?|spot(s|ted)?|holes?|chewed|blight"
++    r"|rot(s|ted|ting|ten)?|curl(s|ed|ing)?|mosaic)\b"
++)
++_PESTS = re.compile(r"\b(insects?|caterpillars?|(army)?worms?)\b")
++_PLANT = re.compile(r"\b(leaf|leaves|plants?|crops?|maize|cassava|rice|tomato(es)?|peppers?)\b")
++_FARM_ACTION = re.compile(
++    r"^\s*(i|we)\s+((have|just)\s+)?"
++    r"(planted|sowed|bought|purchased|sprayed|watered|irrigated|harvested|sold)\b"
++)
++
++
++def _is_symptom_report(text: str) -> bool:
++    value = text.lower()
++    if not _PLANT.search(value):
++        return False
++    if _DAMAGE.search(value):
++        return True
++    # "I sprayed insecticide..." or "...for worms" records an action, not a problem.
++    return bool(_PESTS.search(value)) and not _FARM_ACTION.search(value)
++
++
+ def _send_whatsapp_text(to: str, body: str) -> bool:
+     settings = get_settings()
+     if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
+@@ -392,11 +414,7 @@ async def receive_whatsapp_webhook(request: Request, db: DatabaseSession):
+                     processed += 1
+                     continue
+ 
+-                symptoms = any(word in text_body.lower() for word in (
+-                    "yellow", "wilt", "wilting", "spots", "holes", "chewed",
+-                    "caterpillar", "insect", "worm", "blight", "rot", "curl", "mosaic",
+-                ))
+-                if symptoms and any(word in text_body.lower() for word in ("leaf", "leaves", "plant", "crop", "maize", "cassava", "rice", "tomato", "pepper")):
++                if _is_symptom_report(text_body):
+                     crop_match = re.search(r"\b(maize|corn|cassava|rice|tomato|pepper|yam|sorghum|millet|soybean|groundnut|beans)\b", text_body, re.IGNORECASE)
+                     crop = crop_match.group(1).lower() if crop_match else "unspecified"
+                     guidance = _ipm_guidance(text_body)
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 0c1a6c5..15373ad 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -1,7 +1,33 @@
++x-app: &app
++  build: .
++  image: harvestlink-ai
++  env_file: .env
++  environment:
++    DATABASE_URL: ${COMPOSE_DATABASE_URL:-sqlite:////data/harvestlink.db}
++  volumes:
++    - harvestlink-data:/data
++
+ services:
++  migrate:
++    <<: *app
++    command: ["alembic", "upgrade", "head"]
++
+   api:
+-    build: .
++    <<: *app
+     ports:
+       - "8000:8000"
+-    env_file: .env
+     restart: unless-stopped
++    depends_on:
++      migrate:
++        condition: service_completed_successfully
++
++  worker:
++    <<: *app
++    command: ["python", "-m", "app.workflow_execution"]
++    restart: unless-stopped
++    depends_on:
++      migrate:
++        condition: service_completed_successfully
++
++volumes:
++  harvestlink-data:
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index 1a1d846..bfdc993 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -25,6 +25,16 @@ Generate a secret, for example, with `openssl rand -hex 32`. Do not commit `.env
+ 
+ The Meta variables are optional for the web MVP. Live WhatsApp messaging is not enabled until the Meta app, phone number, webhook URL, verification token and signature secret are correctly configured and tested.
+ 
++## Docker Compose (recommended)
++
++```bash
++docker compose up -d --build
++```
++
++This runs the migrations, then starts the API and the workflow worker on one shared volume.
++Farmer offers stay queued if the worker is not running. Compose uses
++`sqlite:////data/harvestlink.db`; set `COMPOSE_DATABASE_URL` to use another database.
++
+ ## Docker build and run
+ 
+ Build from the repository root:
+@@ -39,6 +49,7 @@ Create a persistent volume and run database migrations before starting the web p
+ docker volume create harvestlink-data
+ docker run --rm --env-file .env -v harvestlink-data:/data harvestlink-ai:demo alembic upgrade head
+ docker run -d --name harvestlink-ai --restart unless-stopped -p 8000:8000 --env-file .env -v harvestlink-data:/data harvestlink-ai:demo
++docker run -d --name harvestlink-worker --restart unless-stopped --env-file .env -v harvestlink-data:/data harvestlink-ai:demo python -m app.workflow_execution
+ ```
+ 
+ The image includes the Alembic configuration and migration directory. The dashboard HTML is packaged with the Python application. The application listens on port 8000.
+diff --git a/tests/test_aggregator_transactions.py b/tests/test_aggregator_transactions.py
+index 1408067..7c8df7e 100644
+--- a/tests/test_aggregator_transactions.py
++++ b/tests/test_aggregator_transactions.py
+@@ -57,6 +57,20 @@ def test_aggregator_offer_accept_reserves_and_prevents_oversell(tmp_path, monkey
+         assert stock.status_code == 201, stock.text
+         lot_id = stock.json()["id"]
+ 
++        storer = verified_buyer("storer@example.com", "Storer", "storage_operator")
++        profile = client.post("/api/v1/storage/profile", headers=storer, json={
++            "facility_name": "Lafia Store", "location": "Lafia",
++            "capacity_kg": 50000, "accepted_commodities": ["sesame"],
++        })
++        assert profile.status_code == 201, profile.text
++        booking = {"stock_lot_id": lot_id, "quantity_kg": 6000}
++        stranger = client.post("/api/v1/storage/bookings", headers=buyer_a, json=booking)
++        assert stranger.status_code == 404, stranger.text
++        owner = client.post("/api/v1/storage/bookings", headers=aggregator, json=booking)
++        assert owner.status_code == 201, owner.text
++        too_much = client.post("/api/v1/storage/bookings", headers=aggregator, json=booking)
++        assert too_much.status_code == 422, too_much.text
++
+         offers = []
+         for buyer, email in ((buyer_a, "buyer-a"), (buyer_b, "buyer-b")):
+             response = client.post(f"/api/v1/aggregator/stock/{lot_id}/offers",
+diff --git a/tests/test_procurement.py b/tests/test_procurement.py
+index 278dad6..b96b913 100644
+--- a/tests/test_procurement.py
++++ b/tests/test_procurement.py
+@@ -203,3 +203,54 @@ def test_buyer_interest_farmer_response_and_confirmed_transaction(client):
+     )
+     assert delivered.status_code == 200, delivered.text
+     assert delivered.json()["status"] == "delivered"
++
++
++def test_one_listing_cannot_be_sold_twice(client):
++    farmer = account(client, "farmer@example.com", "Farmer Demo")
++    buyers = [account(client, f"buyer{n}@example.com", "Buyer Demo", buyer=True) for n in (1, 2, 3)]
++    admin_login = client.post("/api/v1/auth/login", json={
++        "email": "admin@example.com", "password": "secure-pass-123",
++    })
++    admin = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
++    for buyer in buyers:
++        client.post("/api/v1/buyer-requirements", headers=buyer, json={
++            "crop_name": "sesame", "min_quantity": 1, "unit": "tonne", "location": "Nasarawa",
++        })
++    offer = client.post(
++        "/api/v1/workflows/produce-offers",
++        headers={**farmer, "Idempotency-Key": "oversell-offer-key"},
++        json={
++            "crop_name": "sesame", "quantity": 3, "unit": "tonne",
++            "quality_description": "Clean dry sesame", "location": "Lafia, Nasarawa",
++            "available_on": (date.today() + timedelta(days=10)).isoformat(),
++        },
++    )
++    run_pending_once(client.app.state.workflow_session_factory)
++    run_id = offer.json()["workflow_run_id"]
++    listing_id = client.get(f"/api/v1/workflows/{run_id}", headers=farmer).json()["listing_id"]
++    approve_listing(client, admin, listing_id)
++
++    def accepted_interest(buyer):
++        match_id = client.get("/api/v1/marketplace/matches", headers=buyer).json()[0]["match_id"]
++        interest = client.post(
++            f"/api/v1/marketplace/matches/{match_id}/interest", headers=buyer, json={}
++        ).json()
++        client.post(
++            f"/api/v1/interests/{interest['id']}/response",
++            headers=farmer, json={"decision": "accept"},
++        )
++        return interest["id"]
++
++    def propose(buyer, interest_id):
++        return client.post(f"/api/v1/interests/{interest_id}/terms", headers=buyer, json={
++            "quantity": 2, "unit": "tonne", "price_per_unit": 1500000, "currency": "NGN",
++            "delivery_location": "Lafia warehouse",
++            "delivery_date": (date.today() + timedelta(days=20)).isoformat(),
++        })
++
++    interests = [accepted_interest(buyer) for buyer in buyers]
++    first = propose(buyers[0], interests[0]).json()["id"]
++    second = propose(buyers[1], interests[1]).json()["id"]
++    assert client.post(f"/api/v1/transactions/{first}/confirm", headers=farmer).status_code == 200
++    assert client.post(f"/api/v1/transactions/{second}/confirm", headers=farmer).status_code == 409
++    assert propose(buyers[2], interests[2]).status_code == 422
+diff --git a/tests/test_whatsapp_farmer.py b/tests/test_whatsapp_farmer.py
+index 970d9f0..e82549c 100644
+--- a/tests/test_whatsapp_farmer.py
++++ b/tests/test_whatsapp_farmer.py
+@@ -5,6 +5,7 @@ import json
+ import pytest
+ from app.db import Base, build_engine, get_db
+ from app.main import app
++from app.routers.whatsapp_farmer import _is_symptom_report
+ from fastapi.testclient import TestClient
+ from sqlalchemy.orm import sessionmaker
+ 
+@@ -158,3 +159,15 @@ def test_whatsapp_webhook_verification_challenge(client):
+     )
+     assert response.status_code == 200
+     assert response.text == "challenge-123"
++
++
++@pytest.mark.parametrize("text,expected", [
++    ("I sprayed insecticide on my maize", False),
++    ("I bought insecticide for my rice", False),
++    ("We sprayed the maize for armyworms", False),
++    ("I saw worms on my maize", True),
++    ("My tomato leaves have yellow spots", True),
++    ("I sprayed my maize but the leaves still have holes", True),
++])
++def test_farm_actions_are_not_mistaken_for_disease_reports(text, expected):
++    assert _is_symptom_report(text) is expected

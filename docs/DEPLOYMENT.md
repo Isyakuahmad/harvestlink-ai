@@ -25,6 +25,16 @@ Generate a secret, for example, with `openssl rand -hex 32`. Do not commit `.env
 
 The Meta variables are optional for the web MVP. Live WhatsApp messaging is not enabled until the Meta app, phone number, webhook URL, verification token and signature secret are correctly configured and tested.
 
+## Docker Compose (recommended)
+
+```bash
+docker compose up -d --build
+```
+
+This runs the migrations, then starts the API and the workflow worker on one shared volume.
+Farmer offers stay queued if the worker is not running. Compose uses
+`sqlite:////data/harvestlink.db`; set `COMPOSE_DATABASE_URL` to use another database.
+
 ## Docker build and run
 
 Build from the repository root:
@@ -39,6 +49,7 @@ Create a persistent volume and run database migrations before starting the web p
 docker volume create harvestlink-data
 docker run --rm --env-file .env -v harvestlink-data:/data harvestlink-ai:demo alembic upgrade head
 docker run -d --name harvestlink-ai --restart unless-stopped -p 8000:8000 --env-file .env -v harvestlink-data:/data harvestlink-ai:demo
+docker run -d --name harvestlink-worker --restart unless-stopped --env-file .env -v harvestlink-data:/data harvestlink-ai:demo python -m app.workflow_execution
 ```
 
 The image includes the Alembic configuration and migration directory. The dashboard HTML is packaged with the Python application. The application listens on port 8000.

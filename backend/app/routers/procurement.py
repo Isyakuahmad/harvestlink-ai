@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -70,6 +71,23 @@ def _transaction_view(item: ProcurementTransaction, user_id: int) -> dict:
         "confirmed_at": item.confirmed_at,
         "delivered_at": item.delivered_at,
     }
+
+
+def _to_kg(quantity: float, unit: str) -> float:
+    return quantity * (1000 if unit == "tonne" else 1)
+
+
+def _remaining_kg(db: Session, listing: ProduceListing) -> float:
+    """Listed quantity minus what confirmed transactions have already committed."""
+    committed = db.query(ProcurementTransaction).filter(
+        ProcurementTransaction.listing_id == listing.id,
+        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
+    ).all()
+    sold = sum(
+        _to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])
+        for item in committed
+    )
+    return _to_kg(listing.quantity, listing.unit) - sold
 
 
 @router.get("/marketplace/matches")
@@ -230,10 +248,8 @@ def propose_transaction_terms(
     farmer = db.query(User).filter(User.id == listing.farmer_user_id).first()
     if listing.status != "approved" or farmer is None or farmer.verification_status != "verified":
         raise HTTPException(status_code=409, detail="The produce listing is no longer eligible")
-    proposed_base_quantity = payload.quantity * (1000 if payload.unit == "tonne" else 1)
-    listed_base_quantity = listing.quantity * (1000 if listing.unit == "tonne" else 1)
-    if proposed_base_quantity > listed_base_quantity:
-        raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the listed quantity")
+    if _to_kg(payload.quantity, payload.unit) > _remaining_kg(db, listing) + 1e-6:
+        raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the unsold quantity")
     terms = payload.model_dump(mode="json")
     transaction = ProcurementTransaction(
         interest_id=interest.id, buyer_user_id=user.id, farmer_user_id=interest.farmer_user_id,
@@ -266,6 +282,13 @@ def confirm_transaction(transaction_id: int, db: DatabaseSession, user: CurrentU
         raise HTTPException(status_code=404, detail="Transaction not found")
     if transaction.status != "terms_proposed":
         raise HTTPException(status_code=409, detail="Transaction terms are not awaiting confirmation")
+    # A no-op write locks the listing, so two confirmations cannot both pass the check.
+    db.execute(update(ProduceListing).where(ProduceListing.id == transaction.listing_id)
+               .values(quantity=ProduceListing.quantity))
+    listing = db.query(ProduceListing).filter(ProduceListing.id == transaction.listing_id).one()
+    terms = transaction.proposed_terms_json
+    if _to_kg(terms["quantity"], terms["unit"]) > _remaining_kg(db, listing) + 1e-6:
+        raise HTTPException(status_code=409, detail="Not enough unsold quantity remains")
     transaction.agreed_terms_json = dict(transaction.proposed_terms_json)
     transaction.status = "confirmed"
     transaction.confirmed_at = datetime.now(UTC)

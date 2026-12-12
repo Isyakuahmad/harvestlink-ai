@@ -127,6 +127,28 @@ def _parse_activity(text: str) -> dict | None:
     }
 
 
+_DAMAGE = re.compile(
+    r"\b(yellow(ing)?|wilt(s|ed|ing)?|spot(s|ted)?|holes?|chewed|blight"
+    r"|rot(s|ted|ting|ten)?|curl(s|ed|ing)?|mosaic)\b"
+)
+_PESTS = re.compile(r"\b(insects?|caterpillars?|(army)?worms?)\b")
+_PLANT = re.compile(r"\b(leaf|leaves|plants?|crops?|maize|cassava|rice|tomato(es)?|peppers?)\b")
+_FARM_ACTION = re.compile(
+    r"^\s*(i|we)\s+((have|just)\s+)?"
+    r"(planted|sowed|bought|purchased|sprayed|watered|irrigated|harvested|sold)\b"
+)
+
+
+def _is_symptom_report(text: str) -> bool:
+    value = text.lower()
+    if not _PLANT.search(value):
+        return False
+    if _DAMAGE.search(value):
+        return True
+    # "I sprayed insecticide..." or "...for worms" records an action, not a problem.
+    return bool(_PESTS.search(value)) and not _FARM_ACTION.search(value)
+
+
 def _send_whatsapp_text(to: str, body: str) -> bool:
     settings = get_settings()
     if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
@@ -392,11 +414,7 @@ async def receive_whatsapp_webhook(request: Request, db: DatabaseSession):
                     processed += 1
                     continue
 
-                symptoms = any(word in text_body.lower() for word in (
-                    "yellow", "wilt", "wilting", "spots", "holes", "chewed",
-                    "caterpillar", "insect", "worm", "blight", "rot", "curl", "mosaic",
-                ))
-                if symptoms and any(word in text_body.lower() for word in ("leaf", "leaves", "plant", "crop", "maize", "cassava", "rice", "tomato", "pepper")):
+                if _is_symptom_report(text_body):
                     crop_match = re.search(r"\b(maize|corn|cassava|rice|tomato|pepper|yam|sorghum|millet|soybean|groundnut|beans)\b", text_body, re.IGNORECASE)
                     crop = crop_match.group(1).lower() if crop_match else "unspecified"
                     guidance = _ipm_guidance(text_body)

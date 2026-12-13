@@ -184,7 +184,8 @@ The procurement workflow is available to verified marketplace participants:
 - `POST /api/v1/interests/{interest_id}/terms` — buyer proposes quantity, unit, price per unit, currency, delivery location and date after farmer acceptance.
 - `POST /api/v1/transactions/{transaction_id}/confirm` — farmer confirms the proposed terms. The accepted terms are stored as a separate snapshot.
 - `GET /api/v1/transactions` and `GET /api/v1/transactions/{transaction_id}` — participants view only their own transactions and event history.
-- `POST /api/v1/transactions/{transaction_id}/delivery` — a transaction participant records a delivery report and evidence note.
+- `POST /api/v1/transactions/{transaction_id}/delivery` — the farmer reports delivery with a note.
+- `POST /api/v1/transactions/{transaction_id}/delivery/confirm` — the buyer confirms receipt. Only then is the transaction `delivered`.
 
 Migration `0006_procurement_transactions` adds interest, transaction and event tables. Apply it with `alembic upgrade head`.
 

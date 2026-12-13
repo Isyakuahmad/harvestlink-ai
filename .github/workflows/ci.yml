@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, develop, 'feature/**']
+    branches: [main, develop, production, 'feature/**']
   pull_request:
     branches: [main, develop, 'feature/**']
 jobs:

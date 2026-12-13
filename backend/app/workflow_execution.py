@@ -1,4 +1,5 @@
 """Database-backed, resumable execution for marketplace offer workflows."""
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -22,6 +23,8 @@ from app.models import (
     WorkflowRun,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -31,6 +34,21 @@ def claim_next_workflow(db: Session, stale_after_seconds: int = 300) -> int | No
     """Claim one due run. A stale running claim is recoverable after worker death."""
     now = _now()
     stale_before = now - timedelta(seconds=stale_after_seconds)
+    # A worker that died on the last permitted attempt must not get another one.
+    db.query(WorkflowRun).filter(
+        WorkflowRun.status == "running",
+        WorkflowRun.locked_at <= stale_before,
+        WorkflowRun.attempt_count >= WorkflowRun.max_attempts,
+    ).update(
+        {
+            "status": "failed",
+            "locked_at": None,
+            "next_retry_at": None,
+            "last_error": "Worker stopped during the final attempt",
+        },
+        synchronize_session=False,
+    )
+    db.commit()
     run = (
         db.query(WorkflowRun)
         .filter(
@@ -203,8 +221,9 @@ def run_one_workflow(db: Session) -> int | None:
         return None
     try:
         process_workflow(db, run_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         db.rollback()
+        logger.exception("Workflow run %s failed", run_id)
         run = db.query(WorkflowRun).filter(WorkflowRun.id == run_id).one()
         run.last_error = str(exc)[:4000]
         run.locked_at = None

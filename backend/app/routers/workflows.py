@@ -165,6 +165,15 @@ def retry_failed_workflow(workflow_run_id: int, db: DatabaseSession, user: Curre
     return {"workflow_run_id": run.id, "status": run.status}
 
 
+def _public_error(run: WorkflowRun) -> str | None:
+    """Diagnostic details stay in the database and server logs, not in responses."""
+    if not run.last_error:
+        return None
+    if run.status == "failed":
+        return "We could not process this offer. You can retry it."
+    return "We had a temporary problem and will try again."
+
+
 @router.get("/workflows/{workflow_run_id}")
 def get_workflow_run(workflow_run_id: int, db: DatabaseSession, user: CurrentUser):
     run = (
@@ -191,7 +200,7 @@ def get_workflow_run(workflow_run_id: int, db: DatabaseSession, user: CurrentUse
         "attempt_count": run.attempt_count,
         "max_attempts": run.max_attempts,
         "next_retry_at": run.next_retry_at,
-        "last_error": run.last_error,
+        "last_error": _public_error(run),
         "agent_tasks": [
             {
                 "task_id": task.id,

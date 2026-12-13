@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db import get_db
 from app.dependencies import get_current_user
+from app.llm import UNITS, extract_record
 from app.models import (
     FarmActivity,
     FarmerPendingEntry,
@@ -87,6 +89,22 @@ def _ipm_guidance(symptoms: str) -> dict:
     }
 
 
+def _activity(text: str, activity_type: str, crop: str | None,
+              quantity: float | None, unit: str | None) -> dict:
+    money = re.search(r"(?:₦|ngn\s*)([\d,]*\d(?:\.\d+)?)", text, re.IGNORECASE)
+    amount = float(money.group(1).replace(",", "")) if money else None
+    return {
+        "activity_type": activity_type,
+        "description": text.strip()[:2000],
+        "activity_date": datetime.now(ZoneInfo("Africa/Lagos")).date().isoformat(),
+        "quantity": quantity,
+        "quantity_unit": unit,
+        "amount": amount,
+        "currency": "NGN" if amount is not None else None,
+        "crop_name": crop,
+    }
+
+
 def _parse_activity(text: str) -> dict | None:
     value = text.lower()
     activity_type = None
@@ -111,20 +129,9 @@ def _parse_activity(text: str) -> dict | None:
              "onion", "beans", "cowpea", "sesame", "ginger", "cocoa")
     crop = next((c for c in crops if re.search(rf"\b{re.escape(c)}\b", value)), None)
     quantity_match = re.search(r"\b(\d+(?:\.\d+)?)\s*(hectares?|ha|acres?|bags?|kg|kgs|tonnes?|tons?)\b", value)
-    money_match = re.search(r"(?:₦|ngn\s*)([\d,]+(?:\.\d+)?)", text, re.IGNORECASE)
     quantity = float(quantity_match.group(1)) if quantity_match else None
-    unit = quantity_match.group(2).lower() if quantity_match else None
-    amount = float(money_match.group(1).replace(",", "")) if money_match else None
-    return {
-        "activity_type": activity_type,
-        "description": text.strip()[:2000],
-        "activity_date": datetime.now(ZoneInfo("Africa/Lagos")).date().isoformat(),
-        "quantity": quantity,
-        "quantity_unit": unit,
-        "amount": amount,
-        "currency": "NGN" if amount is not None else None,
-        "crop_name": crop,
-    }
+    unit = UNITS[quantity_match.group(2)] if quantity_match else None
+    return _activity(text, activity_type, crop, quantity, unit)
 
 
 _DAMAGE = re.compile(
@@ -441,6 +448,18 @@ async def receive_whatsapp_webhook(request: Request, db: DatabaseSession):
                     continue
 
                 parsed = _parse_activity(text_body) if message_type == "text" else None
+                from_model = False
+                greeting = text_body.lower() in {"help", "hi", "hello", "start"}
+                if not parsed and text_body and not greeting:
+                    # Save first, so the database is not locked while the model replies.
+                    db.commit()
+                    record = await run_in_threadpool(extract_record, text_body)
+                    if record:
+                        parsed = _activity(
+                            text_body, record["activity_type"], record["crop_name"],
+                            record["quantity"], record["quantity_unit"],
+                        )
+                        from_model = True
                 if parsed:
                     crop = parsed.pop("crop_name")
                     seasons = db.query(FarmSeason).filter(
@@ -448,7 +467,9 @@ async def receive_whatsapp_webhook(request: Request, db: DatabaseSession):
                     ).all()
                     if crop:
                         seasons = [s for s in seasons if s.crop_name.lower() in {crop, {"corn": "maize", "soya": "soybean", "peanut": "groundnut"}.get(crop, crop)}]
-                    if not seasons:
+                    if from_model and not crop and len(seasons) > 1:
+                        _send_whatsapp_text(sender, "Which crop was this for? Send the message again with the crop name.")
+                    elif not seasons:
                         _send_whatsapp_text(sender, "I understood an activity, but could not find a matching active crop season. Add your farm and crop season in HarvestLink first, then send the message again.")
                     else:
                         season = seasons[0]
@@ -457,7 +478,10 @@ async def receive_whatsapp_webhook(request: Request, db: DatabaseSession):
                             entry_json=parsed, expires_at=datetime.now(UTC) + timedelta(minutes=30),
                         )
                         db.add(pending_entry)
-                        details = f"{parsed['activity_type'].replace('_', ' ')} for {season.crop_name}: {parsed['description']}"
+                        details = f"{parsed['activity_type'].replace('_', ' ')} for {season.crop_name}"
+                        if parsed["quantity"] is not None:
+                            details += f", {parsed['quantity']:g} {parsed['quantity_unit']}"
+                        details += f": {parsed['description']}"
                         _send_whatsapp_text(sender, f"Please confirm this farm record: {details}. Reply YES to save or NO to cancel.")
                         inbound.status = "awaiting_confirmation"
                     processed += 1

@@ -5,6 +5,7 @@ import json
 import pytest
 from app.db import Base, build_engine, get_db
 from app.main import app
+from app.routers import whatsapp_farmer
 from app.routers.whatsapp_farmer import _is_symptom_report
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
@@ -171,3 +172,33 @@ def test_whatsapp_webhook_verification_challenge(client):
 ])
 def test_farm_actions_are_not_mistaken_for_disease_reports(text, expected):
     assert _is_symptom_report(text) is expected
+
+
+def test_hausa_message_is_saved_only_after_confirmation(client, monkeypatch):
+    headers = register_and_login(client)
+    create_season(client, headers)
+    code = client.post(
+        "/api/v1/whatsapp/link-challenge", headers=headers,
+        json={"phone_e164": "+2348012345678"},
+    ).json()["link_code"]
+
+    def send(number, body):
+        response = post_meta_message(client, {
+            "id": f"wamid.ai.{number}", "from": "2348012345678", "type": "text",
+            "text": {"body": body},
+        })
+        assert response.status_code == 200, response.text
+
+    def activities():
+        report = client.get("/api/v1/farm-records/report", headers=headers).json()
+        return report["seasons"][0]["activities"]
+
+    send(1, f"LINK {code}")
+    monkeypatch.setattr(whatsapp_farmer, "extract_record", lambda text: {
+        "activity_type": "planting", "crop_name": "maize",
+        "quantity": 3, "quantity_unit": "hectare",
+    })
+    send(2, "Na shuka masara a hekta uku yau")
+    assert activities() == []
+    send(3, "YES")
+    assert [item["type"] for item in activities()] == ["planting"]

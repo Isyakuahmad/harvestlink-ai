@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     access_token_expire_minutes: int = 30
     cors_origins: str = "http://localhost:3000"
+    ai_base_url: str = ""
+    ai_api_key: str = ""
+    ai_model: str = ""
     whatsapp_verify_token: str = ""
     whatsapp_app_secret: str = ""
     whatsapp_access_token: str = ""

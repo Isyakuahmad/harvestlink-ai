@@ -1,0 +1,366 @@
+diff --git a/README.md b/README.md
+index c219743..c0fdd34 100644
+--- a/README.md
++++ b/README.md
+@@ -21,7 +21,7 @@ The offer workflow is durably queued and executed by a separate worker process.
+ 4. Buyer Matching Agent compares the offer with active, persisted buyer requirements.
+ 5. Orchestrator stores the result and each agent's task trace.
+ 
+-The workflow creates internal match suggestions only. It does not publish listings, contact buyers, or make commercial commitments. Buyer matching uses exact crop normalization, kg/tonne conversion, stated quantity ranges, coarse location overlap and quality-term checks. Price is deliberately not scored until price basis and unit are captured consistently.
++The workflow creates internal match suggestions only. It does not publish listings, contact buyers, or make commercial commitments. Buyer matching uses exact crop normalization, kg/tonne conversion, stated quantity ranges (smaller lots are shown as partial supply; lots above the maximum are excluded), coarse location overlap and quality-term checks. Price is deliberately not scored until price basis and unit are captured consistently.
+ 
+ ### API endpoints
+ 
+@@ -176,6 +176,7 @@ Apply migration `alembic upgrade head` before running this release.
+ 
+ The procurement workflow is available to verified marketplace participants:
+ 
++- `GET /api/v1/marketplace/supply` — verified buyers see how much matching produce exists for each request. Nothing is reserved.
+ - `GET /api/v1/marketplace/matches` — verified buyers view eligible matches for their own active requirements. Only approved listings from verified farmers are shown.
+ - `POST /api/v1/marketplace/matches/{match_id}/interest` — buyer expresses interest without creating a commitment.
+ - `GET /api/v1/interests` — buyer or farmer views their own interest records.
+diff --git a/backend/app/agents/buyer_matching.py b/backend/app/agents/buyer_matching.py
+index ca25938..58a5629 100644
+--- a/backend/app/agents/buyer_matching.py
++++ b/backend/app/agents/buyer_matching.py
+@@ -39,18 +39,27 @@ def rank_requirement(offer: dict, requirement) -> MatchResult:
+         if requirement.max_quantity is not None
+         else None
+     )
+-    if offer_kg < minimum_kg or (maximum_kg is not None and offer_kg > maximum_kg):
++    if maximum_kg is not None and offer_kg > maximum_kg:
+         return MatchResult(
+             buyer_requirement_id=requirement.id,
+             score=0,
+             eligible=False,
+-            reasons=["Offered quantity is outside the buyer's stated range"],
++            reasons=["Offered quantity is above the buyer's maximum"],
+         )
+ 
+     score = 30.0
+     reasons.append("Crop matches")
+-    score += 25
+-    reasons.append("Quantity is within the buyer's stated range")
++    if offer_kg >= minimum_kg:
++        score += 25
++        reasons.append("Quantity is within the buyer's stated range")
++    else:
++        # A smaller lot can still help fill the order, but ranks below a full one.
++        score += 25 * offer_kg / minimum_kg
++        unit_kg = _kg(1, requirement.unit)
++        reasons.append(
++            f"Partial supply: {offer_kg / unit_kg:g} of the "
++            f"{requirement.min_quantity:g} {requirement.unit} minimum"
++        )
+ 
+     if _same_area(offer["location"], requirement.location):
+         score += 20
+diff --git a/backend/app/matching.py b/backend/app/matching.py
+new file mode 100644
+index 0000000..7387074
+--- /dev/null
++++ b/backend/app/matching.py
+@@ -0,0 +1,58 @@
++"""Matching work shared by the marketplace routes."""
++from sqlalchemy.orm import Session
++
++from app.agents.buyer_matching import rank_requirement
++from app.models import BuyerRequirement, MatchCandidate, ProduceListing, WorkflowRun
++from app.procurement_models import ProcurementTransaction
++
++
++def to_kg(quantity: float, unit: str) -> float:
++    return quantity * (1000 if unit == "tonne" else 1)
++
++
++def remaining_kg(db: Session, listing: ProduceListing) -> float:
++    """Listed quantity minus what confirmed transactions have already committed."""
++    committed = db.query(ProcurementTransaction).filter(
++        ProcurementTransaction.listing_id == listing.id,
++        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
++    ).all()
++    sold = sum(
++        to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])
++        for item in committed
++    )
++    return to_kg(listing.quantity, listing.unit) - sold
++
++
++def match_existing_listings(db: Session, requirement: BuyerRequirement) -> None:
++    """Check a new buyer requirement against offers that were submitted before it.
++
++    Offers still in the queue are skipped: the worker matches them when it runs.
++    The caller commits.
++    """
++    rows = (
++        db.query(WorkflowRun, ProduceListing)
++        .join(ProduceListing, WorkflowRun.listing_id == ProduceListing.id)
++        .filter(WorkflowRun.status == "completed", ProduceListing.status != "rejected")
++        .all()
++    )
++    for run, listing in rows:
++        left_kg = remaining_kg(db, listing)
++        if left_kg <= 0:
++            continue
++        result = rank_requirement(
++            {
++                "crop_name": listing.crop_name,
++                "quantity": left_kg,
++                "unit": "kg",
++                "location": listing.location,
++                "quality_description": listing.quality_description,
++            },
++            requirement,
++        )
++        db.add(MatchCandidate(
++            workflow_run_id=run.id,
++            buyer_requirement_id=requirement.id,
++            score=result.score,
++            eligible=result.eligible,
++            reasons_json=result.reasons,
++        ))
+diff --git a/backend/app/routers/procurement.py b/backend/app/routers/procurement.py
+index 1255097..620d97b 100644
+--- a/backend/app/routers/procurement.py
++++ b/backend/app/routers/procurement.py
+@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
+ 
+ from app.db import get_db
+ from app.dependencies import get_current_user
++from app.matching import remaining_kg, to_kg
+ from app.models import AuditLog, BuyerRequirement, MatchCandidate, ProduceListing, User, WorkflowRun
+ from app.procurement_models import (
+     BuyerInterest,
+@@ -73,27 +74,8 @@ def _transaction_view(item: ProcurementTransaction, user_id: int) -> dict:
+     }
+ 
+ 
+-def _to_kg(quantity: float, unit: str) -> float:
+-    return quantity * (1000 if unit == "tonne" else 1)
+-
+-
+-def _remaining_kg(db: Session, listing: ProduceListing) -> float:
+-    """Listed quantity minus what confirmed transactions have already committed."""
+-    committed = db.query(ProcurementTransaction).filter(
+-        ProcurementTransaction.listing_id == listing.id,
+-        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
+-    ).all()
+-    sold = sum(
+-        _to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])
+-        for item in committed
+-    )
+-    return _to_kg(listing.quantity, listing.unit) - sold
+-
+-
+-@router.get("/marketplace/matches")
+-def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+-    if user.role != "buyer" or user.verification_status != "verified":
+-        raise HTTPException(status_code=403, detail="A verified buyer account is required")
++def _visible_matches(db: Session, buyer_user_id: int) -> list:
++    """Matches a buyer may see, with the kilograms still unsold on each listing."""
+     rows = (
+         db.query(MatchCandidate, BuyerRequirement, ProduceListing, User)
+         .join(BuyerRequirement, MatchCandidate.buyer_requirement_id == BuyerRequirement.id)
+@@ -101,7 +83,7 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+         .join(ProduceListing, WorkflowRun.listing_id == ProduceListing.id)
+         .join(User, ProduceListing.farmer_user_id == User.id)
+         .filter(
+-            BuyerRequirement.buyer_user_id == user.id,
++            BuyerRequirement.buyer_user_id == buyer_user_id,
+             BuyerRequirement.is_active.is_(True),
+             MatchCandidate.eligible.is_(True),
+             ProduceListing.status == "approved",
+@@ -110,8 +92,42 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+         .order_by(MatchCandidate.score.desc(), MatchCandidate.created_at.desc())
+         .all()
+     )
++    visible = [(*row, remaining_kg(db, row[2])) for row in rows]
++    return [row for row in visible if row[4] > 0]
++
++
++@router.get("/marketplace/supply")
++def supply_summary(db: DatabaseSession, user: CurrentUser):
++    """How much matching produce exists for each request. Nothing is reserved."""
++    if user.role != "buyer" or user.verification_status != "verified":
++        raise HTTPException(status_code=403, detail="A verified buyer account is required")
++    matches = _visible_matches(db, user.id)
++    requirements = db.query(BuyerRequirement).filter(
++        BuyerRequirement.buyer_user_id == user.id, BuyerRequirement.is_active.is_(True)
++    ).order_by(BuyerRequirement.created_at.desc()).all()
++    output = []
++    for requirement in requirements:
++        lots = {row[2].id: row[4] for row in matches if row[1].id == requirement.id}
++        found = sum(lots.values()) / to_kg(1, requirement.unit)
++        output.append({
++            "requirement_id": requirement.id,
++            "crop_name": requirement.crop_name,
++            "needed": requirement.min_quantity,
++            "found": round(found, 3),
++            "unit": requirement.unit,
++            "listing_count": len(lots),
++            "minimum_met": found >= requirement.min_quantity - 1e-9,
++        })
++    return output
++
++
++@router.get("/marketplace/matches")
++def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
++    if user.role != "buyer" or user.verification_status != "verified":
++        raise HTTPException(status_code=403, detail="A verified buyer account is required")
++    rows = _visible_matches(db, user.id)
+     output = []
+-    for match, requirement, listing, farmer in rows:
++    for match, requirement, listing, farmer, left_kg in rows:
+         output.append({
+             "match_id": match.id,
+             "requirement_id": requirement.id,
+@@ -119,6 +135,7 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+             "crop_name": listing.crop_name,
+             "quantity": listing.quantity,
+             "unit": listing.unit,
++            "remaining_quantity": round(left_kg / to_kg(1, listing.unit), 3),
+             "quality": listing.quality_description,
+             "location": listing.location,
+             "available_on": listing.available_on,
+@@ -248,7 +265,7 @@ def propose_transaction_terms(
+     farmer = db.query(User).filter(User.id == listing.farmer_user_id).first()
+     if listing.status != "approved" or farmer is None or farmer.verification_status != "verified":
+         raise HTTPException(status_code=409, detail="The produce listing is no longer eligible")
+-    if _to_kg(payload.quantity, payload.unit) > _remaining_kg(db, listing) + 1e-6:
++    if to_kg(payload.quantity, payload.unit) > remaining_kg(db, listing) + 1e-6:
+         raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the unsold quantity")
+     terms = payload.model_dump(mode="json")
+     transaction = ProcurementTransaction(
+@@ -287,7 +304,7 @@ def confirm_transaction(transaction_id: int, db: DatabaseSession, user: CurrentU
+                .values(quantity=ProduceListing.quantity))
+     listing = db.query(ProduceListing).filter(ProduceListing.id == transaction.listing_id).one()
+     terms = transaction.proposed_terms_json
+-    if _to_kg(terms["quantity"], terms["unit"]) > _remaining_kg(db, listing) + 1e-6:
++    if to_kg(terms["quantity"], terms["unit"]) > remaining_kg(db, listing) + 1e-6:
+         raise HTTPException(status_code=409, detail="Not enough unsold quantity remains")
+     transaction.agreed_terms_json = dict(transaction.proposed_terms_json)
+     transaction.status = "confirmed"
+diff --git a/backend/app/routers/workflows.py b/backend/app/routers/workflows.py
+index 41861b7..ec47ee9 100644
+--- a/backend/app/routers/workflows.py
++++ b/backend/app/routers/workflows.py
+@@ -12,6 +12,7 @@ from app.agents.schemas import (
+ )
+ from app.db import get_db
+ from app.dependencies import get_current_user
++from app.matching import match_existing_listings
+ from app.models import (
+     AgentTask,
+     BuyerRequirement,
+@@ -37,6 +38,8 @@ def create_buyer_requirement(
+         **payload.model_dump(),
+     )
+     db.add(requirement)
++    db.flush()
++    match_existing_listings(db, requirement)
+     db.commit()
+     db.refresh(requirement)
+     return {
+diff --git a/backend/app/static/dashboard.html b/backend/app/static/dashboard.html
+index 8363246..59385c2 100644
+--- a/backend/app/static/dashboard.html
++++ b/backend/app/static/dashboard.html
+@@ -33,7 +33,7 @@ $("login").onsubmit=async e=>{e.preventDefault();try{await signIn($("email").val
+ $("register").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const role=$("role").value,base={email:$("newEmail").value,full_name:$("name").value,password:$("newPassword").value};let path="/api/v1/auth/register",body=base;if(role==="buyer"){path+="/buyer";body={...base,organization_name:$("org").value,buyer_type:"wholesaler",phone:$("phone").value,location:$("location").value}}if(role==="logistics_provider"){path+="/logistics-provider";body={...base,organization_name:$("org").value,phone:$("phone").value,service_areas:$("areas").value.split(",").map(x=>x.trim()).filter(Boolean),transport_modes:$("modes").value.split(",").map(x=>x.trim()).filter(Boolean)}}try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.detail?.[0]?.msg||d.detail);msg("Account created. Admin verification is required before marketplace actions.");form.reset()}catch(x){msg(x.message,true)}};
+ $("offer").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const d=data(e.currentTarget);d.quantity=Number(d.quantity);if(d.asking_price)d.asking_price=Number(d.asking_price);else delete d.asking_price;if(!d.currency)delete d.currency;const body=JSON.stringify(d);if(form.dataset.body!==body){form.dataset.body=body;form.dataset.key=Date.now().toString(36)+Math.random().toString(36).slice(2)}try{await api("/api/v1/workflows/produce-offers",{method:"POST",headers:{"Idempotency-Key":form.dataset.key},body});delete form.dataset.body;msg("Offer submitted for review.");form.reset()}catch(x){msg(x.message,true)}};
+ $("requirement").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const d=data(e.currentTarget);d.min_quantity=Number(d.min_quantity);if(d.max_quantity)d.max_quantity=Number(d.max_quantity);else delete d.max_quantity;if(!d.quality_requirements)delete d.quality_requirements;try{await api("/api/v1/buyer-requirements",{method:"POST",body:JSON.stringify(d)});msg("Procurement requirement created.");form.reset();await refresh()}catch(x){msg(x.message,true)}};
+-async function loadMatches(){const box=$("matches");box.replaceChildren();const ms=await api("/api/v1/marketplace/matches");if(!ms.length)box.textContent="No eligible matches. Approved farmer listings appear here.";for(const m of ms)card(box,m.crop_name+" · "+m.quantity+" "+m.unit,["Location: "+m.location,"Quality: "+m.quality,"Available: "+m.available_on,"Score: "+m.match_score,"Reasons: "+(m.reasons||[]).join("; "),"Farmer: "+m.farmer_name],[{label:"Express interest",run:async()=>{try{await api("/api/v1/marketplace/matches/"+m.match_id+"/interest",{method:"POST",body:JSON.stringify({message:"I am interested in discussing this offer."})});msg("Interest submitted.");await refresh()}catch(x){msg(x.message,true)}}}]);const is=await api("/api/v1/interests");for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Farmer response: "+i.farmer_message],[...(i.status==="accepted"?[{label:"Propose terms",run:async()=>{const quantity=Number(prompt("Quantity","1")),unit=prompt("Unit: kg or tonne","tonne"),price=Number(prompt("Price per unit","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),delivery_location=prompt("Delivery location",""),delivery_date=prompt("Delivery date YYYY-MM-DD","");if(!quantity||!price||!delivery_location||!delivery_date)return;try{await api("/api/v1/interests/"+i.id+"/terms",{method:"POST",body:JSON.stringify({quantity,unit,price_per_unit:price,currency,delivery_location,delivery_date})});msg("Terms proposed for farmer confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
++async function loadMatches(){const box=$("matches");box.replaceChildren();const ms=await api("/api/v1/marketplace/matches"),supply=await api("/api/v1/marketplace/supply");if(!ms.length)box.textContent="No eligible matches. Approved farmer listings appear here.";for(const s of supply)card(box,"Request: "+s.crop_name+" · "+s.found+" of "+s.needed+" "+s.unit+" found",["Listings: "+s.listing_count,s.minimum_met?"Minimum quantity is available.":"Not enough yet to meet the minimum.","Nothing is reserved. Combining lots needs your review."]);for(const m of ms)card(box,m.crop_name+" · "+m.remaining_quantity+" "+m.unit,["Location: "+m.location,"Quality: "+m.quality,"Available: "+m.available_on,"Score: "+m.match_score,"Reasons: "+(m.reasons||[]).join("; "),"Farmer: "+m.farmer_name],[{label:"Express interest",run:async()=>{try{await api("/api/v1/marketplace/matches/"+m.match_id+"/interest",{method:"POST",body:JSON.stringify({message:"I am interested in discussing this offer."})});msg("Interest submitted.");await refresh()}catch(x){msg(x.message,true)}}}]);const is=await api("/api/v1/interests");for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Farmer response: "+i.farmer_message],[...(i.status==="accepted"?[{label:"Propose terms",run:async()=>{const quantity=Number(prompt("Quantity","1")),unit=prompt("Unit: kg or tonne","tonne"),price=Number(prompt("Price per unit","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),delivery_location=prompt("Delivery location",""),delivery_date=prompt("Delivery date YYYY-MM-DD","");if(!quantity||!price||!delivery_location||!delivery_date)return;try{await api("/api/v1/interests/"+i.id+"/terms",{method:"POST",body:JSON.stringify({quantity,unit,price_per_unit:price,currency,delivery_location,delivery_date})});msg("Terms proposed for farmer confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
+ async function loadFarmerInterests(){const box=$("farmerInterests");box.replaceChildren();const is=await api("/api/v1/interests");if(!is.length)box.textContent="No buyer interest yet.";for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Buyer message: "+i.buyer_message],[...(i.status==="pending"?[{label:"Accept",run:async()=>{try{await api("/api/v1/interests/"+i.id+"/response",{method:"POST",body:JSON.stringify({decision:"accept",message:"Open to discussing terms."})});await refresh()}catch(x){msg(x.message,true)}}},{label:"Decline",danger:true,run:async()=>{try{await api("/api/v1/interests/"+i.id+"/response",{method:"POST",body:JSON.stringify({decision:"decline",message:"Not available for this request."})});await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
+ async function loadTransactions(){const box=$("transactions");box.replaceChildren();const ts=await api("/api/v1/transactions");if(!ts.length)box.textContent="No transactions yet.";for(const t of ts){const bs=[];if(t.status==="terms_proposed"&&me.role==="farmer")bs.push({label:"Confirm terms",run:async()=>{try{await api("/api/v1/transactions/"+t.id+"/confirm",{method:"POST"});msg("Transaction terms confirmed.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed")bs.push({label:"Request transport quotes",alt:true,run:async()=>{const destination=prompt("Transport destination",t.terms.delivery_location),pickup_date=prompt("Pickup date YYYY-MM-DD",t.terms.delivery_date),cargo_description=prompt("Cargo description","Produce bags");if(!destination||!pickup_date||!cargo_description)return;try{await api("/api/v1/transactions/"+t.id+"/logistics-requests",{method:"POST",body:JSON.stringify({destination,pickup_date,cargo_description})});msg("Transport quote request created.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed")bs.push({label:"Record delivery",run:async()=>{const message=prompt("Delivery evidence note");if(!message)return;try{await api("/api/v1/transactions/"+t.id+"/delivery",{method:"POST",body:JSON.stringify({message})});msg("Delivery report recorded; this is participant-submitted evidence.");await refresh()}catch(x){msg(x.message,true)}}});if(["confirmed","delivered"].includes(t.status))bs.push({label:"Report issue",danger:true,run:async()=>{const description=prompt("Describe the issue");if(!description)return;try{await api("/api/v1/transactions/"+t.id+"/issue",{method:"POST",body:JSON.stringify({description})});msg("Issue recorded.");await refresh()}catch(x){msg(x.message,true)}}});card(box,"Transaction #"+t.id,["Status: "+t.status,"Terms: "+JSON.stringify(t.terms)],bs);const qs=await api("/api/v1/transactions/"+t.id+"/logistics-quotes");for(const q of qs)card(box,"Transport quote #"+q.id,["Price: "+q.amount+" "+q.currency,"Transit days: "+q.estimated_days,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="submitted"||q.status==="awaiting_provider"?[{label:"Approve quote",alt:true,run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/approve",{method:"POST"});msg("Your quote approval is recorded.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}}
+ async function loadRequests(){const box=$("requests");box.replaceChildren();const rs=await api("/api/v1/logistics/requests");if(!rs.length)box.textContent="No open requests.";for(const r of rs)card(box,"Request #"+r.id,["Route: "+r.origin+" → "+r.destination,"Pickup: "+r.pickup_date,"Cargo: "+r.cargo_description],[{label:"Submit quote",run:async()=>{const amount=Number(prompt("Transport price","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),estimated_days=Number(prompt("Estimated days","2")),notes=prompt("Quote notes","");if(!amount||!estimated_days)return;try{await api("/api/v1/logistics/requests/"+r.id+"/quotes",{method:"POST",body:JSON.stringify({amount,currency,estimated_days,notes:notes||""})});msg("Quote submitted. Both transaction parties must approve before provider confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]);const mine=await api("/api/v1/logistics/my-quotes");for(const q of mine)card(box,"My quote #"+q.id,["Route: "+q.origin+" → "+q.destination,"Price: "+q.amount+" "+q.currency,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="awaiting_provider"?[{label:"Confirm booking",run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/provider-confirm",{method:"POST"});msg("Booking confirmed by provider.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
+diff --git a/tests/test_partial_supply.py b/tests/test_partial_supply.py
+new file mode 100644
+index 0000000..7ef12a5
+--- /dev/null
++++ b/tests/test_partial_supply.py
+@@ -0,0 +1,84 @@
++# ruff: noqa: F811  (pytest fixtures are passed in by name)
++from datetime import date, timedelta
++
++from app.main import app
++from app.workflow_execution import run_pending_once
++from conftest import make_admin
++from test_procurement import account, approve_listing, client  # noqa: F401
++
++PASSWORD = "secure-pass-123"
++
++
++def setup_people(client):
++    farmer = account(client, "farmer@example.com", "Farmer Demo")
++    buyer = account(client, "buyer@example.com", "Buyer Demo", buyer=True)
++    make_admin(PASSWORD)
++    login = client.post("/api/v1/auth/login", json={
++        "email": "admin@example.com", "password": PASSWORD,
++    })
++    return farmer, buyer, {"Authorization": f"Bearer {login.json()['access_token']}"}
++
++
++def need(client, buyer, minimum, maximum=None):
++    response = client.post("/api/v1/buyer-requirements", headers=buyer, json={
++        "crop_name": "maize", "min_quantity": minimum, "max_quantity": maximum,
++        "unit": "tonne", "location": "Kano",
++    })
++    assert response.status_code == 201, response.text
++
++
++def offer(client, farmer, admin, quantity, key, unit="tonne", approve=True):
++    response = client.post(
++        "/api/v1/workflows/produce-offers", headers={**farmer, "Idempotency-Key": key},
++        json={
++            "crop_name": "maize", "quantity": quantity, "unit": unit,
++            "location": "Dawanau, Kano", "quality_description": "Dry white maize, bagged",
++            "available_on": str(date.today() + timedelta(days=30)),
++        },
++    )
++    assert response.status_code == 202, response.text
++    run_pending_once(app.state.workflow_session_factory)
++    run = client.get(f"/api/v1/workflows/{response.json()['workflow_run_id']}", headers=farmer)
++    listing_id = run.json()["listing_id"]
++    if approve:
++        approve_listing(client, admin, listing_id)
++
++
++def supply(client, buyer):
++    return client.get("/api/v1/marketplace/supply", headers=buyer).json()
++
++
++def matches(client, buyer):
++    return client.get("/api/v1/marketplace/matches", headers=buyer).json()
++
++
++def test_small_lots_are_added_up_as_partial_supply(client):
++    farmer, buyer, admin = setup_people(client)
++    need(client, buyer, 100)
++    offer(client, farmer, admin, 30, "partial-offer-0001")
++    offer(client, farmer, admin, 500, "partial-offer-0002", unit="kg")
++
++    [summary] = supply(client, buyer)
++    assert (summary["found"], summary["needed"], summary["listing_count"]) == (30.5, 100, 2)
++    assert summary["minimum_met"] is False
++    assert any("Partial supply: 30 of the 100 tonne" in r for m in matches(client, buyer)
++               for r in m["reasons"])
++
++
++def test_new_request_finds_listings_submitted_before_it(client):
++    farmer, buyer, admin = setup_people(client)
++    offer(client, farmer, admin, 30, "earlier-offer-0001")
++    need(client, buyer, 10, 50)
++
++    assert [m["quantity"] for m in matches(client, buyer)] == [30]
++    assert supply(client, buyer)[0]["minimum_met"] is True
++
++
++def test_unapproved_and_oversized_listings_are_not_counted(client):
++    farmer, buyer, admin = setup_people(client)
++    offer(client, farmer, admin, 60, "oversized-offer-01")
++    offer(client, farmer, admin, 20, "pending-offer-0001", approve=False)
++    need(client, buyer, 10, 50)
++
++    assert matches(client, buyer) == []
++    assert supply(client, buyer)[0]["found"] == 0

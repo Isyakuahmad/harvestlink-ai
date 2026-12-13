@@ -33,6 +33,18 @@ class InterestResponse(BaseModel):
     message: str = Field(default="", max_length=1000)
 
 
+class DeliveryReport(BaseModel):
+    message: str = Field(max_length=1000)
+
+    @field_validator("message")
+    @classmethod
+    def require_note(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 3:
+            raise ValueError("Describe the delivery in a short note")
+        return value
+
+
 class TermsProposal(BaseModel):
     quantity: float = Field(gt=0, le=10_000_000)
     unit: str = Field(pattern="^(kg|tonne)$")
@@ -357,7 +369,9 @@ def get_transaction(transaction_id: int, db: DatabaseSession, user: CurrentUser)
 
 
 @router.post("/transactions/{transaction_id}/delivery")
-def record_delivery(transaction_id: int, payload: InterestCreate, db: DatabaseSession, user: CurrentUser):
+def report_delivery(
+    transaction_id: int, payload: DeliveryReport, db: DatabaseSession, user: CurrentUser
+):
     transaction = db.query(ProcurementTransaction).filter(
         ProcurementTransaction.id == transaction_id,
         (ProcurementTransaction.buyer_user_id == user.id)
@@ -365,18 +379,47 @@ def record_delivery(transaction_id: int, payload: InterestCreate, db: DatabaseSe
     ).with_for_update().first()
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
+    if transaction.farmer_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Only the farmer can report delivery")
     if transaction.status != "confirmed":
-        raise HTTPException(status_code=409, detail="Only confirmed transactions can be marked delivered")
-    transaction.status = "delivered"
-    transaction.delivered_at = datetime.now(UTC)
-    details = {"evidence_note": payload.message.strip()}
+        raise HTTPException(status_code=409, detail="Only confirmed transactions can be reported delivered")
+    transaction.status = "delivery_reported"
+    details = {"evidence_note": payload.message}
     db.add(TransactionEvent(
         transaction_id=transaction.id, actor_user_id=user.id,
-        event_type="delivery_recorded", details_json=details,
+        event_type="delivery_reported", details_json=details,
     ))
     db.add(AuditLog(
-        actor_user_id=user.id, action="transaction.delivery_recorded",
+        actor_user_id=user.id, action="transaction.delivery_reported",
         subject_type="procurement_transaction", subject_id=transaction.id, details_json=details,
+    ))
+    db.commit()
+    db.refresh(transaction)
+    return _transaction_view(transaction, user.id)
+
+
+@router.post("/transactions/{transaction_id}/delivery/confirm")
+def confirm_delivery(transaction_id: int, db: DatabaseSession, user: CurrentUser):
+    transaction = db.query(ProcurementTransaction).filter(
+        ProcurementTransaction.id == transaction_id,
+        (ProcurementTransaction.buyer_user_id == user.id)
+        | (ProcurementTransaction.farmer_user_id == user.id),
+    ).with_for_update().first()
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if transaction.buyer_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Only the buyer can confirm receipt")
+    if transaction.status != "delivery_reported":
+        raise HTTPException(status_code=409, detail="The farmer has not reported delivery")
+    transaction.status = "delivered"
+    transaction.delivered_at = datetime.now(UTC)
+    db.add(TransactionEvent(
+        transaction_id=transaction.id, actor_user_id=user.id,
+        event_type="delivery_confirmed", details_json={},
+    ))
+    db.add(AuditLog(
+        actor_user_id=user.id, action="transaction.delivery_confirmed",
+        subject_type="procurement_transaction", subject_id=transaction.id, details_json={},
     ))
     db.commit()
     db.refresh(transaction)
@@ -621,7 +664,7 @@ def report_transaction_issue(
     ).with_for_update().first()
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    if transaction.status not in {"confirmed", "delivered"}:
+    if transaction.status not in {"confirmed", "delivery_reported", "delivered"}:
         raise HTTPException(status_code=409, detail="Issue can only be reported on an active transaction")
     transaction.status = "issue_reported"
     db.add(TransactionEvent(

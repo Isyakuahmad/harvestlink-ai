@@ -14,7 +14,7 @@ def remaining_kg(db: Session, listing: ProduceListing) -> float:
     """Listed quantity minus what confirmed transactions have already committed."""
     committed = db.query(ProcurementTransaction).filter(
         ProcurementTransaction.listing_id == listing.id,
-        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
+        ProcurementTransaction.status.in_(("confirmed", "delivery_reported", "delivered", "issue_reported")),
     ).all()
     sold = sum(
         to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])

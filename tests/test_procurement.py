@@ -197,10 +197,16 @@ def test_buyer_interest_farmer_response_and_confirmed_transaction(client):
     assert booking.json()["status"] == "booked"
     assert client.get("/api/v1/logistics/requests", headers=provider).json() == []
 
-    delivered = client.post(
-        f"/api/v1/transactions/{tx_id}/delivery", headers=buyer,
-        json={"message": "Buyer confirmed delivery at the agreed location"},
-    )
+    url = f"/api/v1/transactions/{tx_id}/delivery"
+    note = {"message": "Delivered to the agreed location"}
+    assert client.post(url, headers=buyer, json=note).status_code == 403
+    assert client.post(f"{url}/confirm", headers=buyer).status_code == 409
+    assert client.post(url, headers=farmer, json={"message": "   "}).status_code == 422
+    reported = client.post(url, headers=farmer, json=note)
+    assert reported.status_code == 200, reported.text
+    assert reported.json()["status"] == "delivery_reported"
+    assert client.post(f"{url}/confirm", headers=farmer).status_code == 403
+    delivered = client.post(f"{url}/confirm", headers=buyer)
     assert delivered.status_code == 200, delivered.text
     assert delivered.json()["status"] == "delivered"
 

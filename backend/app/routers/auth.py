@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -90,6 +90,19 @@ class LogisticsProviderRegister(BaseModel):
     phone: str = Field(min_length=7, max_length=30)
     service_areas: list[str] = Field(min_length=1, max_length=30)
     transport_modes: list[str] = Field(min_length=1, max_length=10)
+
+    @field_validator("full_name", "organization_name", "phone", mode="before")
+    @classmethod
+    def trim(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("service_areas", "transport_modes")
+    @classmethod
+    def drop_blank_entries(cls, values: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in values if item.strip()]
+        if not cleaned:
+            raise ValueError("Enter at least one value")
+        return cleaned
 
 
 @router.post("/register/logistics-provider", response_model=UserPublic, status_code=201)

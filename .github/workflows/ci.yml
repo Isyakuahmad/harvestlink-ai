@@ -1,9 +1,9 @@
 name: CI
 on:
   push:
-    branches: [main, develop, 'feature/**']
+    branches: [main, develop, production, 'feature/**', 'fix/**']
   pull_request:
-    branches: [main, develop, 'feature/**']
+    branches: [main, develop, production, 'feature/**', 'fix/**']
 jobs:
   test:
     runs-on: ubuntu-latest

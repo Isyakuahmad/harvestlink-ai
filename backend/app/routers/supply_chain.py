@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.agents.rules import get_rulebook
@@ -140,17 +140,24 @@ def request_storage(payload: StorageBookingCreate, db: Db, user: CurrentUser):
         raise HTTPException(status_code=403, detail="A verified marketplace participant is required")
     if _buyer_type(db, user.id) == "storage_operator":
         raise HTTPException(status_code=403, detail="Storage operators cannot request storage for stock")
+    # A no-op write locks the row until commit, so simultaneous requests for the
+    # same stock or warehouse wait here and then see each other's bookings.
+    db.execute(update(AggregatorStockLot).where(AggregatorStockLot.id == lot.id)
+               .values(quantity=AggregatorStockLot.quantity))
     already_booked = db.query(func.coalesce(func.sum(StorageBooking.quantity_kg), 0)).filter(
         StorageBooking.stock_lot_id == lot.id,
         StorageBooking.status.in_(["requested", "accepted"]),
     ).scalar()
     if already_booked + payload.quantity_kg > lot.quantity * (1000 if lot.unit == "tonne" else 1):
         raise HTTPException(status_code=422, detail="Storage quantity exceeds stock quantity")
-    operators = db.query(StorageOperatorProfile).all()
+    operators = db.query(StorageOperatorProfile).order_by(StorageOperatorProfile.id).all()
     compatible = None
     for operator in operators:
         if lot.crop_name not in operator.accepted_commodities:
             continue
+        db.execute(update(StorageOperatorProfile).where(StorageOperatorProfile.id == operator.id)
+                   .values(capacity_kg=StorageOperatorProfile.capacity_kg))
+        db.refresh(operator)
         committed = db.query(func.coalesce(func.sum(StorageBooking.quantity_kg), 0)).filter(
             StorageBooking.operator_user_id == operator.user_id,
             StorageBooking.status.in_(["requested", "accepted"]),

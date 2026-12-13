@@ -1,9 +1,18 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+
+def _text(minimum: int, maximum: int):
+    """Trim surrounding spaces before checking length. Never use this for passwords."""
+    return Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=minimum, max_length=maximum
+    )]
 
 
 class UserRegister(BaseModel):
     email: EmailStr
-    full_name: str = Field(min_length=2, max_length=120)
+    full_name: _text(2, 120)
     password: str = Field(min_length=10, max_length=128)
 
 
@@ -30,12 +39,12 @@ class TokenResponse(BaseModel):
 
 class BuyerRegister(BaseModel):
     email: EmailStr
-    full_name: str = Field(min_length=2, max_length=120)
+    full_name: _text(2, 120)
     password: str = Field(min_length=10, max_length=128)
-    organization_name: str = Field(min_length=2, max_length=180)
-    buyer_type: str = Field(min_length=2, max_length=40)
-    phone: str = Field(min_length=7, max_length=30)
-    location: str = Field(min_length=2, max_length=180)
+    organization_name: _text(2, 180)
+    buyer_type: _text(2, 40)
+    phone: _text(7, 30)
+    location: _text(2, 180)
 
 
 class VerificationDecision(BaseModel):

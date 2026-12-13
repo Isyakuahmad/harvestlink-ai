@@ -39,18 +39,27 @@ def rank_requirement(offer: dict, requirement) -> MatchResult:
         if requirement.max_quantity is not None
         else None
     )
-    if offer_kg < minimum_kg or (maximum_kg is not None and offer_kg > maximum_kg):
+    if maximum_kg is not None and offer_kg > maximum_kg:
         return MatchResult(
             buyer_requirement_id=requirement.id,
             score=0,
             eligible=False,
-            reasons=["Offered quantity is outside the buyer's stated range"],
+            reasons=["Offered quantity is above the buyer's maximum"],
         )
 
     score = 30.0
     reasons.append("Crop matches")
-    score += 25
-    reasons.append("Quantity is within the buyer's stated range")
+    if offer_kg >= minimum_kg:
+        score += 25
+        reasons.append("Quantity is within the buyer's stated range")
+    else:
+        # A smaller lot can still help fill the order, but ranks below a full one.
+        score += 25 * offer_kg / minimum_kg
+        unit_kg = _kg(1, requirement.unit)
+        reasons.append(
+            f"Partial supply: {offer_kg / unit_kg:g} of the "
+            f"{requirement.min_quantity:g} {requirement.unit} minimum"
+        )
 
     if _same_area(offer["location"], requirement.location):
         score += 20

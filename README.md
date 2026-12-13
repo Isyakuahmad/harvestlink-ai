@@ -21,7 +21,7 @@ The offer workflow is durably queued and executed by a separate worker process.
 4. Buyer Matching Agent compares the offer with active, persisted buyer requirements.
 5. Orchestrator stores the result and each agent's task trace.
 
-The workflow creates internal match suggestions only. It does not publish listings, contact buyers, or make commercial commitments. Buyer matching uses exact crop normalization, kg/tonne conversion, stated quantity ranges, coarse location overlap and quality-term checks. Price is deliberately not scored until price basis and unit are captured consistently.
+The workflow creates internal match suggestions only. It does not publish listings, contact buyers, or make commercial commitments. Buyer matching uses exact crop normalization, kg/tonne conversion, stated quantity ranges (smaller lots are shown as partial supply; lots above the maximum are excluded), coarse location overlap and quality-term checks. Price is deliberately not scored until price basis and unit are captured consistently.
 
 ### API endpoints
 
@@ -176,6 +176,7 @@ Apply migration `alembic upgrade head` before running this release.
 
 The procurement workflow is available to verified marketplace participants:
 
+- `GET /api/v1/marketplace/supply` — verified buyers see how much matching produce exists for each request. Nothing is reserved.
 - `GET /api/v1/marketplace/matches` — verified buyers view eligible matches for their own active requirements. Only approved listings from verified farmers are shown.
 - `POST /api/v1/marketplace/matches/{match_id}/interest` — buyer expresses interest without creating a commitment.
 - `GET /api/v1/interests` — buyer or farmer views their own interest records.

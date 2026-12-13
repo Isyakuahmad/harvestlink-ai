@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.dependencies import get_current_user
+from app.matching import remaining_kg, to_kg
 from app.models import AuditLog, BuyerRequirement, MatchCandidate, ProduceListing, User, WorkflowRun
 from app.procurement_models import (
     BuyerInterest,
@@ -73,27 +74,8 @@ def _transaction_view(item: ProcurementTransaction, user_id: int) -> dict:
     }
 
 
-def _to_kg(quantity: float, unit: str) -> float:
-    return quantity * (1000 if unit == "tonne" else 1)
-
-
-def _remaining_kg(db: Session, listing: ProduceListing) -> float:
-    """Listed quantity minus what confirmed transactions have already committed."""
-    committed = db.query(ProcurementTransaction).filter(
-        ProcurementTransaction.listing_id == listing.id,
-        ProcurementTransaction.status.in_(("confirmed", "delivered", "issue_reported")),
-    ).all()
-    sold = sum(
-        _to_kg(item.agreed_terms_json["quantity"], item.agreed_terms_json["unit"])
-        for item in committed
-    )
-    return _to_kg(listing.quantity, listing.unit) - sold
-
-
-@router.get("/marketplace/matches")
-def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
-    if user.role != "buyer" or user.verification_status != "verified":
-        raise HTTPException(status_code=403, detail="A verified buyer account is required")
+def _visible_matches(db: Session, buyer_user_id: int) -> list:
+    """Matches a buyer may see, with the kilograms still unsold on each listing."""
     rows = (
         db.query(MatchCandidate, BuyerRequirement, ProduceListing, User)
         .join(BuyerRequirement, MatchCandidate.buyer_requirement_id == BuyerRequirement.id)
@@ -101,7 +83,7 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
         .join(ProduceListing, WorkflowRun.listing_id == ProduceListing.id)
         .join(User, ProduceListing.farmer_user_id == User.id)
         .filter(
-            BuyerRequirement.buyer_user_id == user.id,
+            BuyerRequirement.buyer_user_id == buyer_user_id,
             BuyerRequirement.is_active.is_(True),
             MatchCandidate.eligible.is_(True),
             ProduceListing.status == "approved",
@@ -110,8 +92,42 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
         .order_by(MatchCandidate.score.desc(), MatchCandidate.created_at.desc())
         .all()
     )
+    visible = [(*row, remaining_kg(db, row[2])) for row in rows]
+    return [row for row in visible if row[4] > 0]
+
+
+@router.get("/marketplace/supply")
+def supply_summary(db: DatabaseSession, user: CurrentUser):
+    """How much matching produce exists for each request. Nothing is reserved."""
+    if user.role != "buyer" or user.verification_status != "verified":
+        raise HTTPException(status_code=403, detail="A verified buyer account is required")
+    matches = _visible_matches(db, user.id)
+    requirements = db.query(BuyerRequirement).filter(
+        BuyerRequirement.buyer_user_id == user.id, BuyerRequirement.is_active.is_(True)
+    ).order_by(BuyerRequirement.created_at.desc()).all()
     output = []
-    for match, requirement, listing, farmer in rows:
+    for requirement in requirements:
+        lots = {row[2].id: row[4] for row in matches if row[1].id == requirement.id}
+        found = sum(lots.values()) / to_kg(1, requirement.unit)
+        output.append({
+            "requirement_id": requirement.id,
+            "crop_name": requirement.crop_name,
+            "needed": requirement.min_quantity,
+            "found": round(found, 3),
+            "unit": requirement.unit,
+            "listing_count": len(lots),
+            "minimum_met": found >= requirement.min_quantity - 1e-9,
+        })
+    return output
+
+
+@router.get("/marketplace/matches")
+def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
+    if user.role != "buyer" or user.verification_status != "verified":
+        raise HTTPException(status_code=403, detail="A verified buyer account is required")
+    rows = _visible_matches(db, user.id)
+    output = []
+    for match, requirement, listing, farmer, left_kg in rows:
         output.append({
             "match_id": match.id,
             "requirement_id": requirement.id,
@@ -119,6 +135,7 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
             "crop_name": listing.crop_name,
             "quantity": listing.quantity,
             "unit": listing.unit,
+            "remaining_quantity": round(left_kg / to_kg(1, listing.unit), 3),
             "quality": listing.quality_description,
             "location": listing.location,
             "available_on": listing.available_on,
@@ -248,7 +265,7 @@ def propose_transaction_terms(
     farmer = db.query(User).filter(User.id == listing.farmer_user_id).first()
     if listing.status != "approved" or farmer is None or farmer.verification_status != "verified":
         raise HTTPException(status_code=409, detail="The produce listing is no longer eligible")
-    if _to_kg(payload.quantity, payload.unit) > _remaining_kg(db, listing) + 1e-6:
+    if to_kg(payload.quantity, payload.unit) > remaining_kg(db, listing) + 1e-6:
         raise HTTPException(status_code=422, detail="Agreed quantity cannot exceed the unsold quantity")
     terms = payload.model_dump(mode="json")
     transaction = ProcurementTransaction(
@@ -287,7 +304,7 @@ def confirm_transaction(transaction_id: int, db: DatabaseSession, user: CurrentU
                .values(quantity=ProduceListing.quantity))
     listing = db.query(ProduceListing).filter(ProduceListing.id == transaction.listing_id).one()
     terms = transaction.proposed_terms_json
-    if _to_kg(terms["quantity"], terms["unit"]) > _remaining_kg(db, listing) + 1e-6:
+    if to_kg(terms["quantity"], terms["unit"]) > remaining_kg(db, listing) + 1e-6:
         raise HTTPException(status_code=409, detail="Not enough unsold quantity remains")
     transaction.agreed_terms_json = dict(transaction.proposed_terms_json)
     transaction.status = "confirmed"

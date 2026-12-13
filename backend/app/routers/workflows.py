@@ -12,6 +12,7 @@ from app.agents.schemas import (
 )
 from app.db import get_db
 from app.dependencies import get_current_user
+from app.matching import match_existing_listings
 from app.models import (
     AgentTask,
     BuyerRequirement,
@@ -37,6 +38,8 @@ def create_buyer_requirement(
         **payload.model_dump(),
     )
     db.add(requirement)
+    db.flush()
+    match_existing_listings(db, requirement)
     db.commit()
     db.refresh(requirement)
     return {

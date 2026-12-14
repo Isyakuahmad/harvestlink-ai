@@ -217,3 +217,8 @@ Live Meta WhatsApp credentials, real-world logistics partners, payment processin
 - [Demo walkthrough and clearly labelled sample data](docs/DEMO_SCRIPT.md)
 - [Docker deployment, persistent storage and migration guide](docs/DEPLOYMENT.md)
 - The interactive role-based workspace is served at `/dashboard`.
+
+
+## Cloudflare Workers (experimental)
+
+The earlier Cloudflare Python Worker deployment path is preserved as an experimental target. It is not deployed or production-verified, and its Hyperdrive ID remains a placeholder. Follow [the Cloudflare Workers guide](docs/CLOUDFLARE_WORKERS.md) for prerequisites, database migration, secrets, local validation and deployment checks. The current application schema is managed by Alembic; the old prototype's create-all database setup is not compatible with the current schema.

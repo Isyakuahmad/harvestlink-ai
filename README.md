@@ -2,152 +2,218 @@
 
 **From Harvest to Market, Intelligently.**
 
-Nigeria-first agricultural sourcing and coordination platform for farmers, aggregators, suppliers, buyers, storage and logistics partners.
+A multi-agent platform for coordinating Nigerian agricultural supply chains across farmers/cooperatives and buyers, with a design that can expand to logistics and storage partners.
 
-## Current MVP implementation
+## Current implementation
 
-This branch adds working API and UI foundations for:
+### Foundation
+- FastAPI backend, JWT authentication and role-aware access.
+- SQLAlchemy persistence with Alembic migrations.
+- SQLite for local development/tests; PostgreSQL for deployment.
+- Ruff and pytest CI.
 
-- Account registration, login and role-based access.
-- Buyer sourcing requests and private request history.
-- Supplier listings for farmers, traders and aggregators.
-- Trust-verification submissions and administrator review endpoints.
-- Deterministic buyer-to-supplier candidate matching.
-- Farmer farm profiles, activity/production records and an evidence-based activity report.
-- A sourced agricultural opportunities directory.
-- A grounded Gemini-powered sourcing explanation endpoint.
-- Optional MCP tools that call the authenticated REST API.
-- Cloudflare Python Worker entrypoint and Hyperdrive configuration template.
+### Workflow 1 — Farmer → Trust → Buyer Matching → Orchestrator
+The offer workflow is durably queued and executed by a separate worker process.
 
-**Matching is deliberately conservative.** A candidate must match commodity, quantity, unit and basic location rules; the listing must have administrator-reviewed quality and the supplier must have approved identity/business verification. Candidates still require direct supplier confirmation of live stock, price, quality and delivery. The platform does not claim a completed deal.
+1. A farmer submits a structured produce offer.
+2. Farmer Agent normalizes the offer fields.
+3. Trust Agent records checks and marks identity as unverified until independent verification exists.
+4. Buyer Matching Agent compares the offer with active, persisted buyer requirements.
+5. Orchestrator stores the result and each agent's task trace.
 
-Farmer reports are farmer-provided activity records, not audited accounts, credit scores, loan approvals or guarantees of government support. Sharing a report with a lender or agency requires the farmer's consent.
+The workflow creates internal match suggestions only. It does not publish listings, contact buyers, or make commercial commitments. Buyer matching uses exact crop normalization, kg/tonne conversion, stated quantity ranges (smaller lots are shown as partial supply; lots above the maximum are excluded), coarse location overlap and quality-term checks. Price is deliberately not scored until price basis and unit are captured consistently.
+
+### API endpoints
+
+- POST /api/v1/buyer-requirements — authenticated buyer creates a demand requirement.
+- GET /api/v1/buyer-requirements — list the signed-in user's requirements.
+- POST /api/v1/workflows/produce-offers — authenticated farmer queues an offer workflow. Requires an `Idempotency-Key` header (8–128 characters); returns HTTP 202 with a workflow ID.
+- GET /api/v1/workflows/{workflow_run_id} — farmer polls their own workflow status/result, including retry state and last error.
+- POST /api/v1/workflows/{workflow_run_id}/retry — farmer requeues their own exhausted/failed workflow.
+
+Use the interactive API docs at /docs to try the endpoints. Public farmer registration creates an unverified farmer account and a pending verification case. Buyer registration is available at `POST /api/v1/auth/register/buyer`; it creates a buyer profile and a pending verification case. Buyer demand creation is blocked until an administrator approves the buyer.
+
+#
+### Durable workflow worker
+
+The API process only validates and persists the request; it does not execute the agent chain in the HTTP request. Start at least one worker alongside the API:
+
+```bash
+cd backend
+python -m app.workflow_execution
+```
+
+The worker claims due records from `workflow_runs`, stores a checkpoint after each agent stage, and retries failed runs with exponential backoff (2, 4, 8, 16 seconds; capped at 5 minutes) up to five attempts. Stale worker claims can be recovered after five minutes. A failed run can be manually requeued by its owning farmer. Run the API and worker against the same database.
+
+Clients must reuse the same `Idempotency-Key` when retrying the same HTTP request. Reusing a key with a different normalized request returns HTTP 409. Workflow execution is at-least-once at the worker level; completed agent checkpoints and transaction commits prevent completed stages from being repeated. External side effects must remain behind their own idempotency protections before they are added to this workflow.
+
+
+## Buyer onboarding and human approval
+- `POST /api/v1/auth/register/buyer` — buyer account plus organization/contact profile.
+- `GET /api/v1/admin/verification-cases` — administrator review queue.
+- `POST /api/v1/admin/verification-cases/{case_id}/decision` — approve or reject with a mandatory reason.
+- Farmer identity approval changes the farmer verification state. A produce listing is reviewed separately; it can only be approved after its farmer identity is verified.
+- Buyer approval unlocks buyer requirement creation.
+- Every decision is recorded in the audit log.
+- Rejected users/listings remain blocked.
+
+Create the administrator from the server, after running `alembic upgrade head`:
+
+```bash
+cd backend
+python -m app.create_admin admin@example.com
+```
+
+With Docker Compose: `docker compose exec api python -m app.create_admin admin@example.com`.
+The command asks for a password. It will not promote an existing account, and public
+registration never creates an administrator.
+
+Listings and buyer contact remain gated; approval records do not themselves send messages, publish data externally, or make commercial commitments.
 
 ## Local setup
 
-Requires Python 3.12+ (Python 3.12 is used in CI).
+Requires Python 3.11+.
 
 ```bash
-virtualenv -p /usr/bin/python3.12 .venv
-source .venv/bin/activate
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
+alembic upgrade head
 uvicorn app.main:app --reload --app-dir backend
 ```
 
-Open the workspace at http://127.0.0.1:8000/app and API docs at http://127.0.0.1:8000/docs.
+API docs: http://127.0.0.1:8000/docs
 
-Run checks:
+## Database migrations
+
+Apply all pending migrations:
 
 ```bash
-pytest
+alembic upgrade head
+```
+
+Create a migration after changing SQLAlchemy models:
+
+```bash
+alembic revision --autogenerate -m "describe the schema change"
+```
+
+Review every generated migration before applying it. Autogenerate is a draft, not a substitute for reviewing data preservation, constraints, indexes, defaults and downgrade behavior.
+
+Inspect migration state:
+
+```bash
+alembic current
+alembic history
+```
+
+Roll back one revision when safe:
+
+```bash
+alembic downgrade -1
+```
+
+For a fresh database, run migrations before starting the API. The application does not create database tables on startup. Back up production data before applying migrations; test upgrades and rollbacks against a copy first. Keep database credentials in environment variables and never commit them.
+
+## Quality checks
+
+```bash
 ruff check .
+pytest
 ```
 
-## Key API routes
+Never commit credentials. Replace SECRET_KEY before deployment. Public registration never accepts a role field. Admin accounts are created only with `python -m app.create_admin` on the server.
 
-| Feature | Route |
-|---|---|
-| Register / login / current user | `/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/me` |
-| Sourcing requests | `/api/v1/sourcing/requests` |
-| Supplier listings | `/api/v1/supplier-listings` |
-| Genuine candidate matching | `/api/v1/sourcing/requests/{id}/matches` |
-| Trust evidence | `/api/v1/trust/verifications` |
-| Admin trust review | `/api/v1/admin/trust/verifications/{id}/review` |
-| Admin quality review | `/api/v1/admin/supplier-listings/{id}/quality-review` |
-| Farmer farms and activities | `/api/v1/farmer/farms`, `/api/v1/farmer/activities` |
-| Farmer report | `/api/v1/farmer/records/report` |
-| Agricultural opportunities | `/api/v1/opportunities` |
-| Admin publish opportunity | `/api/v1/opportunities/admin` |
-| AI sourcing explanation | `/api/v1/agent/assist` |
 
-## Enable the AI sourcing assistant
+## WhatsApp Farmer Agent, plant health and climate
 
-Set `GEMINI_API_KEY` in your local `.env` file. The default model is `gemini-2.5-flash`; change `GEMINI_MODEL` if needed. The assistant receives only the buyer request and candidate listings returned by the deterministic matching engine. It cannot create or confirm listings.
+The WhatsApp adapter uses Meta's WhatsApp Cloud API webhook. It is opt-in: a farmer signs in to HarvestLink, requests a one-time linking code for their E.164 phone number, then sends `LINK CODE` to the official WhatsApp business number. Only the verified linked number can create farm records.
 
-Without a Gemini key, the matching API remains available, but the AI explanation endpoint returns HTTP 503 with a configuration message.
+### Configure Meta WhatsApp Cloud API
 
-## Administrator setup
+Set these environment variables in the deployment secret manager (never commit real values):
 
-Public registration cannot create administrator accounts. Create a normal account first, then run the promotion command against the same database:
+- `WHATSAPP_VERIFY_TOKEN`: a long random token used for Meta webhook verification.
+- `WHATSAPP_APP_SECRET`: Meta app secret used to validate `X-Hub-Signature-256`.
+- `WHATSAPP_ACCESS_TOKEN`: server-side permanent/system-user token with permission to send WhatsApp messages.
+- `WHATSAPP_PHONE_NUMBER_ID`: the Meta phone number ID.
+- `WHATSAPP_GRAPH_API_VERSION`: supported Graph API version, default `v21.0`.
 
-```bash
-PYTHONPATH=backend python scripts/promote_admin.py admin@example.com
-```
+Configure the Meta webhook callback as `https://YOUR_API_HOST/api/v1/whatsapp/webhook`, subscribe to the `messages` field, and set the verify token to the exact configured value. HTTPS is required. Do not expose access tokens in the dashboard or logs.
 
-Administrator-only routes are available in `/docs`. Review original evidence before approving identity, business or product quality. Do not approve a record based only on a supplier's own description.
+### Farmer interaction
 
-To initialise a fresh deployment database:
+Examples:
+- `I planted 3 hectares of maize today`
+- `I bought 20 bags of fertiliser for ₦850,000`
+- `My tomato leaves have yellow spots`
+- `WEATHER` or share a WhatsApp location attachment
 
-```bash
-PYTHONPATH=backend python scripts/init_db.py
-```
+Activity extraction is deliberately deterministic and limited to supported phrases. The agent creates a pending draft and asks the farmer to reply `YES` before the activity is saved; `NO` cancels it. A matching active crop season must exist. Unsupported messages are not silently written into the ledger.
 
-This script creates missing tables; it is not a general schema migration tool. Back up production data before schema changes.
+### Plant health and pesticide safety
 
-## Optional MCP integration
+Plant health reports are stored as cases for follow-up. Current symptom grouping is preliminary IPM guidance, not an image diagnosis. WhatsApp image media IDs are retained as references; media download, malware scanning and image-model assessment are not enabled in this milestone. Farmers are asked for crop, symptoms, onset and affected area. The service does not prescribe a chemical, brand, concentration or spray rate. Any pesticide use must be based on correct pest identification, current Nigerian registration for the intended crop and target, and the product label; extension review is recommended for severe or spreading problems.
 
-The MCP adapter is a separate optional process and is not required for the web application or the AI agent. Install it with:
+### Climate
 
-```bash
-pip install -e ".[mcp]"
-```
+`GET /api/v1/climate/forecast?latitude=...&longitude=...` returns a three-day forecast from Open-Meteo for an authenticated farmer. A farmer can share their location through WhatsApp; the coordinates are stored against their linked channel and used when they request WEATHER. Forecasts are estimates and should not be treated as field measurements.
 
-Set a valid HarvestLink user token and API URL, then run:
+### API routes
 
-```bash
-export HARVESTLINK_API_URL=http://127.0.0.1:8000
-export HARVESTLINK_ACCESS_TOKEN="YOUR_USER_ACCESS_TOKEN"
-PYTHONPATH=backend python -m app.mcp_server
-```
+- `POST /api/v1/whatsapp/link-challenge` (authenticated farmer)
+- `GET /api/v1/whatsapp/webhook` (Meta verification)
+- `POST /api/v1/whatsapp/webhook` (signed Meta events)
+- `POST /api/v1/plant-health/cases` and `GET /api/v1/plant-health/cases`
+- `GET /api/v1/climate/forecast`
 
-It exposes authenticated tools for the user's own sourcing requests, verified candidates, farmer report and published opportunities. Keep the access token private. MCP is intentionally separate from the Cloudflare Worker deployment until its SDK and transport compatibility have been tested there.
+Apply migration `alembic upgrade head` before running this release.
 
-## Cloudflare deployment preparation
 
-Cloudflare documents FastAPI support in Python Workers and synchronous SQLAlchemy support through Hyperdrive. Hyperdrive connects the Worker to an external PostgreSQL database; it is not a PostgreSQL database by itself. The Worker configuration is in `wrangler.jsonc`, with a placeholder Hyperdrive ID.
+## Buyer interest and procurement transactions
 
-1. Create or obtain a PostgreSQL database (a free-tier provider can be used if available).
-2. Install the optional Cloudflare dependency and Workers tooling.
-3. Create a Hyperdrive configuration that points to the PostgreSQL database.
-4. Replace `REPLACE_WITH_HYPERDRIVE_CONFIG_ID` in `wrangler.jsonc`.
-5. Set the Worker secrets `SECRET_KEY` and `GEMINI_API_KEY` (Gemini is optional).
-6. Initialise the PostgreSQL schema using `scripts/init_db.py` with the database connection string.
-7. Test locally with `uv run pywrangler dev`, then deploy with `uv run pywrangler deploy`.
+The procurement workflow is available to verified marketplace participants:
 
-Example Hyperdrive creation command (use your actual database URL; do not commit it):
+- `GET /api/v1/marketplace/supply` — verified buyers see how much matching produce exists for each request. Nothing is reserved.
+- `GET /api/v1/marketplace/matches` — verified buyers view eligible matches for their own active requirements. Only approved listings from verified farmers are shown.
+- `POST /api/v1/marketplace/matches/{match_id}/interest` — buyer expresses interest without creating a commitment.
+- `GET /api/v1/interests` — buyer or farmer views their own interest records.
+- `POST /api/v1/interests/{interest_id}/response` — farmer accepts, declines or requests clarification.
+- `POST /api/v1/interests/{interest_id}/terms` — buyer proposes quantity, unit, price per unit, currency, delivery location and date after farmer acceptance.
+- `POST /api/v1/transactions/{transaction_id}/confirm` — farmer confirms the proposed terms. The accepted terms are stored as a separate snapshot.
+- `GET /api/v1/transactions` and `GET /api/v1/transactions/{transaction_id}` — participants view only their own transactions and event history.
+- `POST /api/v1/transactions/{transaction_id}/delivery` — the farmer reports delivery with a note.
+- `POST /api/v1/transactions/{transaction_id}/delivery/confirm` — the buyer confirms receipt. Only then is the transaction `delivered`.
 
-```bash
-npx wrangler hyperdrive create harvestlink-db --connection-string="YOUR_POSTGRES_CONNECTION_STRING"
-```
+Migration `0006_procurement_transactions` adds interest, transaction and event tables. Apply it with `alembic upgrade head`.
 
-Cloudflare setup commands:
+A delivery report is a participant-submitted record, not independent proof that goods were delivered. A logistics booking is only marked confirmed after both the buyer and farmer approve a provider quote and that verified provider confirms it. No payment is performed by the platform.
 
-```bash
-uv sync --group cloudflare --extra cloudflare
-uv run pywrangler dev
-uv run pywrangler deploy
-```
+### Logistics provider workflow
 
-Set secrets with Wrangler, not in source control:
+- `POST /api/v1/auth/register/logistics-provider` — create a provider account and profile; administrator verification is required.
+- `POST /api/v1/transactions/{transaction_id}/logistics-requests` — buyer or farmer requests transport after transaction terms are confirmed.
+- `GET /api/v1/logistics/requests` — verified providers view open requests.
+- `POST /api/v1/logistics/requests/{request_id}/quotes` — verified provider submits a quotation.
+- `GET /api/v1/transactions/{transaction_id}/logistics-quotes` — transaction participants compare quotes.
+- `POST /api/v1/logistics/quotes/{quote_id}/approve` — buyer and farmer each record approval.
+- `GET /api/v1/logistics/my-quotes` — provider views submitted quotations and approval status.
+- `POST /api/v1/logistics/quotes/{quote_id}/provider-confirm` — provider confirms booking only after both approvals.
+- `POST /api/v1/transactions/{transaction_id}/issue` — participant records an issue against an active transaction.
 
-```bash
-npx wrangler secret put SECRET_KEY
-npx wrangler secret put GEMINI_API_KEY
-```
+Migration `0007_logistics_quotes` adds provider profiles, quote requests and quotations. Run `alembic upgrade head`.
 
-**Deployment is not yet verified.** The Python Workers runtime supports packages that have compatible Pyodide/PyEmscripten wheels; validate every dependency (especially password-hashing dependencies) with `pywrangler dev` before production. The current Worker entrypoint reads the documented Python Hyperdrive fields (`host`, `port`, `user`, `password`, `database`) and builds a `pg8000` SQLAlchemy URL. It serializes API database requests with an async lock because Cloudflare currently requires serialized synchronous SQLAlchemy access. Gemini calls use asynchronous `httpx`, which is more suitable for the Workers network runtime. SQLite is for local development only.
+### Web dashboard
 
-## Important implementation limits before production
+Open `/dashboard` after starting the API. The responsive role-based workspace supports account registration and sign-in, administrator verification, farmer offers, buyer requirements and matches, buyer interest, farmer responses, transaction terms, logistics quotations, approvals and provider confirmation. The API documentation remains available at `/docs`.
 
-- Development startup uses `create_all` and a small compatibility migration for the admin flag. Use deliberate migrations for later schema changes.
-- Trust evidence is currently represented by a secure evidence reference and notes; file upload/storage is not implemented.
-- Admin review actions are API-only and should be performed through authenticated administrator accounts.
-- Opportunity records must be entered from official sources and rechecked; no programme is invented or automatically assumed active.
-- The farmer report is a record summary, not an official bank/government form.
-- Matching is a deterministic shortlist, not a contract or inventory guarantee.
-- WhatsApp automation, logistics booking, storage booking and multi-agent orchestration are later integrations, not claimed as complete.
+Live Meta WhatsApp credentials, real-world logistics partners, payment processing, and independent delivery verification are not configured by this MVP.
 
-## Security
 
-Never commit `.env`, API keys, access tokens, database URLs or private evidence. Replace the development secret before deployment. Keep buyer requests and farmer records scoped to their owners. Do not use the demo database for real identity documents or sensitive farmer records.
+## Competition MVP demo and deployment
+
+- [Demo walkthrough and clearly labelled sample data](docs/DEMO_SCRIPT.md)
+- [Docker deployment, persistent storage and migration guide](docs/DEPLOYMENT.md)
+- The interactive role-based workspace is served at `/dashboard`.

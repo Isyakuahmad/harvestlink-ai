@@ -1,24 +1,19 @@
-from datetime import date, datetime
-from decimal import Decimal
-from typing import Literal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
-UserRole = Literal[
-    "farmer",
-    "trader",
-    "aggregator",
-    "buyer",
-    "storage_operator",
-    "logistics_provider",
-]
+
+def _text(minimum: int, maximum: int):
+    """Trim surrounding spaces before checking length. Never use this for passwords."""
+    return Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=minimum, max_length=maximum
+    )]
 
 
 class UserRegister(BaseModel):
     email: EmailStr
-    full_name: str = Field(min_length=2, max_length=120)
+    full_name: _text(2, 120)
     password: str = Field(min_length=10, max_length=128)
-    role: UserRole
 
 
 class UserLogin(BaseModel):
@@ -34,6 +29,7 @@ class UserPublic(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    verification_status: str
 
 
 class TokenResponse(BaseModel):
@@ -41,169 +37,60 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-class SourcingRequestCreate(BaseModel):
-    commodity: str = Field(min_length=1, max_length=120)
-    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
-    unit: str = Field(min_length=1, max_length=40)
-    quality_specifications: str = Field(min_length=1, max_length=4000)
-    sourcing_location: str = Field(min_length=1, max_length=255)
-    delivery_location: str = Field(min_length=1, max_length=255)
-    required_by: date | None = None
-
-    @field_validator(
-        "commodity",
-        "unit",
-        "quality_specifications",
-        "sourcing_location",
-        "delivery_location",
-        mode="before",
-    )
-    @classmethod
-    def strip_required_text(cls, value):
-        return value.strip() if isinstance(value, str) else value
+class BuyerRegister(BaseModel):
+    email: EmailStr
+    full_name: _text(2, 120)
+    password: str = Field(min_length=10, max_length=128)
+    organization_name: _text(2, 180)
+    buyer_type: _text(2, 40)
+    phone: _text(7, 30)
+    location: _text(2, 180)
 
 
-class SourcingRequestPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    commodity: str
-    quantity: Decimal
-    unit: str
-    quality_specifications: str
-    sourcing_location: str
-    delivery_location: str
-    required_by: date | None
-    status: str
-    created_at: datetime
+class VerificationDecision(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    reason: str = Field(min_length=5, max_length=1000)
 
 
-class SupplierListingCreate(BaseModel):
-    commodity: str = Field(min_length=2, max_length=120)
-    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
-    unit: str = Field(min_length=1, max_length=40)
-    quality_description: str = Field(min_length=3, max_length=4000)
-    location: str = Field(min_length=2, max_length=255)
-    price_per_unit: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
-    currency: Literal["NGN", "USD"] = "NGN"
+class FarmProfileCreate(BaseModel):
+    farm_name: str = Field(min_length=2, max_length=160)
+    location: str = Field(min_length=2, max_length=180)
+    acreage: float = Field(gt=0, le=100000)
+    acreage_unit: str = Field(default="hectare", pattern="^(hectare|acre)$")
+    land_access: str = Field(pattern="^(owned|leased|family|community|other)$")
 
 
-class SupplierListingPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    supplier_id: int
-    commodity: str
-    quantity: Decimal
-    unit: str
-    quality_description: str
-    location: str
-    price_per_unit: Decimal | None
-    currency: str
-    status: str
-    quality_verified: bool
-    created_at: datetime
-
-
-class VerificationCreate(BaseModel):
-    verification_type: Literal["identity", "business", "farm", "warehouse", "product"]
-    evidence_reference: str = Field(min_length=3, max_length=500)
-    notes: str = Field(default="", max_length=2000)
-
-
-class VerificationPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    verification_type: str
-    evidence_reference: str
-    notes: str
-    status: str
-    reviewer_note: str
-    created_at: datetime
-    reviewed_at: datetime | None
-
-
-class VerificationReview(BaseModel):
-    status: Literal["approved", "rejected"]
-    reviewer_note: str = Field(default="", max_length=2000)
-
-
-class FarmCreate(BaseModel):
-    farm_name: str = Field(min_length=2, max_length=120)
-    location: str = Field(min_length=2, max_length=255)
-    farm_size: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
-    size_unit: Literal["hectares", "acres"] = "hectares"
-    crops: str = Field(min_length=2, max_length=1000)
-
-
-class FarmPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    farm_name: str
-    location: str
-    farm_size: Decimal
-    size_unit: str
-    crops: str
-    created_at: datetime
+class FarmSeasonCreate(BaseModel):
+    farm_profile_id: int = Field(gt=0)
+    crop_name: str = Field(min_length=2, max_length=100)
+    season_name: str = Field(min_length=2, max_length=100)
+    planted_area: float = Field(gt=0, le=100000)
+    area_unit: str = Field(default="hectare", pattern="^(hectare|acre)$")
+    planting_date: str | None = None
+    expected_harvest_date: str | None = None
 
 
 class FarmActivityCreate(BaseModel):
-    activity_type: Literal["planting", "input_application", "harvest", "sale", "training", "support_received"]
-    crop: str = Field(min_length=2, max_length=120)
-    activity_date: date
-    quantity: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
-    unit: str = Field(default="", max_length=40)
-    notes: str = Field(default="", max_length=3000)
-    evidence_reference: str = Field(default="", max_length=500)
+    season_id: int = Field(gt=0)
+    activity_type: str = Field(pattern="^(land_preparation|planting|input_purchase|fertilising|pest_control|irrigation|labour|observation|harvest|sale|delivery|other)$")
+    description: str = Field(min_length=3, max_length=2000)
+    activity_date: str
+    quantity: float | None = Field(default=None, ge=0)
+    quantity_unit: str | None = Field(default=None, max_length=30)
+    amount: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    source_channel: str = Field(default="web", pattern="^(web|whatsapp|voice|admin)$")
 
 
-class FarmActivityPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    farm_id: int
-    activity_type: str
-    crop: str
-    activity_date: date
-    quantity: Decimal | None
-    unit: str
-    notes: str
-    evidence_reference: str
-    verification_status: str
-    created_at: datetime
+class FarmEvidenceCreate(BaseModel):
+    evidence_type: str = Field(pattern="^(receipt|invoice|photo|delivery_note|buyer_confirmation|other)$")
+    evidence_uri: str = Field(min_length=8, max_length=2000)
+    description: str = Field(default="", max_length=500)
 
 
-class OpportunityPublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    title: str
-    programme_type: str
-    description: str
-    eligibility: str
-    source_name: str
-    source_url: str
-    deadline: date | None
-    status: str
-    verified_at: datetime | None
-
-
-class MatchPublic(BaseModel):
-    listing: SupplierListingPublic
-    match_status: str
-    checks: list[str]
-
-
-class OpportunityCreate(BaseModel):
-    title: str = Field(min_length=3, max_length=200)
-    programme_type: Literal["grant", "loan", "training", "subsidy", "other"]
-    description: str = Field(min_length=5, max_length=4000)
-    eligibility: str = Field(min_length=5, max_length=3000)
-    source_name: str = Field(min_length=2, max_length=160)
-    source_url: str = Field(min_length=8, max_length=500)
-    deadline: date | None = None
-    status: Literal["active", "expired", "unconfirmed"] = "unconfirmed"
-
-    @field_validator("source_url")
-    @classmethod
-    def require_http_source(cls, value):
-        if not value.startswith(("https://", "http://")):
-            raise ValueError("source_url must use http or https")
-        return value
+class FarmShareCreate(BaseModel):
+    season_id: int | None = Field(default=None, gt=0)
+    recipient_name: str = Field(min_length=2, max_length=160)
+    recipient_type: str = Field(pattern="^(bank|microfinance|government_programme|cooperative|grant_provider|other)$")
+    purpose: str = Field(min_length=5, max_length=300)
+    expires_in_days: int = Field(default=14, ge=1, le=90)

@@ -23,7 +23,7 @@ def test_configure_worker_environment_maps_current_app_settings(monkeypatch):
     for key in (
         "ENVIRONMENT", "SECRET_KEY", "DATABASE_URL", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL"
     ):
-        monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(key, "")
 
     env = SimpleNamespace(
         SECRET_KEY="a-real-secret-value-that-is-long-enough-for-production",

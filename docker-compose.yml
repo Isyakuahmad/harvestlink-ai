@@ -1,7 +1,33 @@
+x-app: &app
+  build: .
+  image: harvestlink-ai
+  env_file: .env
+  environment:
+    DATABASE_URL: ${COMPOSE_DATABASE_URL:-sqlite:////data/harvestlink.db}
+  volumes:
+    - harvestlink-data:/data
+
 services:
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+
   api:
-    build: .
+    <<: *app
     ports:
       - "8000:8000"
-    env_file: .env
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.workflow_execution"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  harvestlink-data:

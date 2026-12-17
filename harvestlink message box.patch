@@ -1,0 +1,349 @@
+diff --git a/.env.example b/.env.example
+index 4b50ed7..f8003da 100644
+--- a/.env.example
++++ b/.env.example
+@@ -10,6 +10,8 @@ CORS_ORIGINS=http://localhost:3000
+ AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+ AI_API_KEY=
+ AI_MODEL=gemini-3.8-flash
++# Tried by the dashboard if AI_MODEL fails. Blank picks another Gemini model.
++AI_FALLBACK_MODEL=
+ 
+ # WhatsApp Cloud API (Meta)
+ WHATSAPP_VERIFY_TOKEN=
+diff --git a/backend/app/core/config.py b/backend/app/core/config.py
+index 7aa0686..8b97c51 100644
+--- a/backend/app/core/config.py
++++ b/backend/app/core/config.py
+@@ -16,6 +16,7 @@ class Settings(BaseSettings):
+     ai_base_url: str = ""
+     ai_api_key: str = ""
+     ai_model: str = ""
++    ai_fallback_model: str = ""
+     whatsapp_verify_token: str = ""
+     whatsapp_app_secret: str = ""
+     whatsapp_access_token: str = ""
+diff --git a/backend/app/llm.py b/backend/app/llm.py
+index a73621a..8ada1b2 100644
+--- a/backend/app/llm.py
++++ b/backend/app/llm.py
+@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
+ 
+ DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+ DEFAULT_MODEL = "gemini-3.8-flash"
++SECOND_MODEL = "gemini-3.5-flash-lite"
+ 
+ ACTIVITIES = (
+     "planting", "input_purchase", "pest_control", "irrigation", "harvest", "sale", "labour",
+@@ -88,10 +89,13 @@ def validate_record(raw: str) -> dict | None:
+     }
+ 
+ 
+-def extract_record(text: str) -> dict | None:
++class ModelUnavailableError(Exception):
++    """No model replied, so the farmer should try again."""
++
++
++def _request_record(text: str, model: str, timeout: float) -> dict | None:
++    """Ask one model. Raises if it does not reply in the expected shape."""
+     settings = get_settings()
+-    if not settings.ai_api_key:
+-        return None
+     # Keep phone numbers, account numbers and email addresses out of the request.
+     safe_text = re.sub(r"\S+@\S+|\+?\d{10,}", "[removed]", text)[:500]
+     base_url = (settings.ai_base_url or DEFAULT_BASE_URL).rstrip("/")
+@@ -100,18 +104,50 @@ def extract_record(text: str) -> dict | None:
+             f"{base_url}/chat/completions",
+             headers={"Authorization": f"Bearer {settings.ai_api_key}"},
+             json={
+-                "model": settings.ai_model or DEFAULT_MODEL,
++                "model": model,
+                 "messages": [
+                     {"role": "system", "content": _PROMPT},
+                     {"role": "user", "content": safe_text},
+                 ],
+             },
+-            timeout=8.0,
++            timeout=timeout,
+         )
+         response.raise_for_status()
+-        content = response.json()["choices"][0]["message"]["content"]
+-        return validate_record(content)
++        return validate_record(response.json()["choices"][0]["message"]["content"])
+     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+         # Log the kind of failure only: never the key or the farmer's message.
+         logger.warning("Model request failed: %s", type(exc).__name__)
++        raise ModelUnavailableError from None
++
++
++def _models() -> list[str]:
++    settings = get_settings()
++    first = settings.ai_model or DEFAULT_MODEL
++    second = settings.ai_fallback_model
++    base_url = (settings.ai_base_url or DEFAULT_BASE_URL).rstrip("/")
++    # The built-in second choice is a Gemini name, so only use it with Gemini.
++    if not second and base_url == DEFAULT_BASE_URL:
++        second = SECOND_MODEL if first != SECOND_MODEL else DEFAULT_MODEL
++    return [first, second] if second and second != first else [first]
++
++
++def extract_record(text: str) -> dict | None:
++    """One quick attempt, for the WhatsApp webhook."""
++    if not get_settings().ai_api_key:
++        return None
++    try:
++        return _request_record(text, _models()[0], timeout=8.0)
++    except ModelUnavailableError:
++        return None
++
++
++def extract_record_with_retry(text: str) -> dict | None:
++    """For the dashboard, where the farmer can wait: longer, then a second model."""
++    if not get_settings().ai_api_key:
+         return None
++    for model in _models():
++        try:
++            return _request_record(text, model, timeout=15.0)
++        except ModelUnavailableError:
++            continue
++    raise ModelUnavailableError
+diff --git a/backend/app/routers/farm_records.py b/backend/app/routers/farm_records.py
+index 28eb1dc..52f9882 100644
+--- a/backend/app/routers/farm_records.py
++++ b/backend/app/routers/farm_records.py
+@@ -5,10 +5,12 @@ from typing import Annotated
+ from urllib.parse import urlsplit
+ 
+ from fastapi import APIRouter, Depends, HTTPException, Query
++from pydantic import BaseModel, Field
+ from sqlalchemy.orm import Session
+ 
+ from app.db import get_db
+ from app.dependencies import get_current_user
++from app.llm import CROPS, ModelUnavailableError, extract_record_with_retry
+ from app.models import (
+     AuditLog,
+     FarmActivity,
+@@ -19,6 +21,7 @@ from app.models import (
+     FarmShareGrant,
+     User,
+ )
++from app.routers.whatsapp_farmer import _activity, _is_symptom_report, _parse_activity
+ from app.schemas import (
+     FarmActivityCreate,
+     FarmEvidenceCreate,
+@@ -125,6 +128,57 @@ def _report(db: Session, farmer_id: int, season_id: int | None = None) -> dict:
+             }, "seasons": result}
+ 
+ 
++class FarmMessage(BaseModel):
++    text: str = Field(min_length=3, max_length=500)
++
++
++def _crop_key(name: str) -> str:
++    value = name.strip().lower()
++    return CROPS.get(value, value)
++
++
++@router.post("/messages/preview")
++def preview_message(payload: FarmMessage, db: DatabaseSession, farmer: FarmerUser):
++    """Show the farmer what a message means. Nothing is saved here."""
++    text = payload.text.strip()
++    if len(text) < 3:
++        raise HTTPException(status_code=422, detail="Please type a longer message")
++    farmer_id = farmer.id
++    # Do not hold a database connection while waiting for a model.
++    db.rollback()
++    if _is_symptom_report(text):
++        return {"status": "problem"}
++    record, read_by = _parse_activity(text), "rules"
++    if record is None:
++        try:
++            found = extract_record_with_retry(text)
++        except ModelUnavailableError:
++            raise HTTPException(
++                status_code=503,
++                detail="The AI service is busy. Please try again. Nothing was saved.",
++            ) from None
++        if found:
++            record, read_by = _activity(
++                text, found["activity_type"], found["crop_name"],
++                found["quantity"], found["quantity_unit"],
++            ), "ai"
++    if record is None:
++        return {"status": "not_understood"}
++    if record["crop_name"]:
++        record["crop_name"] = _crop_key(record["crop_name"])
++    seasons = db.query(FarmSeason).filter(
++        FarmSeason.farmer_user_id == farmer_id, FarmSeason.status == "active"
++    ).order_by(FarmSeason.id.desc()).all()
++    return {
++        "status": "understood", "read_by": read_by, "record": record,
++        "seasons": [
++            {"id": s.id, "crop_name": s.crop_name, "season_name": s.season_name}
++            for s in seasons
++            if not record["crop_name"] or _crop_key(s.crop_name) == record["crop_name"]
++        ],
++    }
++
++
+ @router.post("/farms", status_code=201)
+ def create_farm(payload: FarmProfileCreate, db: DatabaseSession, farmer: FarmerUser):
+     farm = FarmProfile(farmer_user_id=farmer.id, **payload.model_dump())
+diff --git a/backend/app/static/dashboard.html b/backend/app/static/dashboard.html
+index 1f24cc2..d911de1 100644
+--- a/backend/app/static/dashboard.html
++++ b/backend/app/static/dashboard.html
+@@ -13,7 +13,7 @@
+ <div id="provider" class="hidden"><label>Service areas (comma separated)</label><input id="areas" placeholder="Nasarawa, Abuja"><label>Transport modes</label><input id="modes" placeholder="truck, van"></div><button>Create account</button></form></div></section>
+ <section id="workspace" class="hidden"><div class="panel row"><div><h2 id="welcome"></h2><p class="muted" id="status"></p></div><button id="refresh" class="alt">Refresh</button></div>
+ <section id="admin" class="panel hidden"><h2>Verification queue</h2><div id="queue"></div></section>
+-<section id="farmer" class="panel hidden"><h2>Farmer workspace</h2><form id="offer" class="grid">
++<section id="farmer" class="panel hidden"><h2>Farmer workspace</h2><form id="message"><label for="messageText">Tell us what you did on the farm (English or Hausa)</label><input id="messageText" minlength="3" maxlength="500" placeholder="Na shuka masara a hekta uku yau" required><p class="muted">Your message may be sent to an AI service to read it. Do not include names or phone numbers.</p><button id="messageSend">Read my message</button></form><div id="understood"></div><h3>Saved farm records</h3><div id="records"></div><h3>Sell produce</h3><form id="offer" class="grid">
+ <div><label>Crop</label><input name="crop_name" required></div><div><label>Quantity</label><input name="quantity" type="number" min=".01" step=".01" required></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Available date</label><input name="available_on" type="date" required></div><div><label>Location</label><input name="location" required></div><div><label>Quality description</label><input name="quality_description" required></div><div><label>Asking price (optional)</label><input name="asking_price" type="number" min=".01" step=".01"></div><div><label>Currency</label><input name="currency" maxlength="3" placeholder="NGN"></div><button>Submit produce offer</button></form><h3>Buyer interests</h3><div id="farmerInterests"></div></section>
+ <section id="buyer" class="panel hidden"><h2>Buyer workspace</h2><form id="requirement" class="grid">
+ <div><label>Crop required</label><input name="crop_name" required></div><div><label>Minimum quantity</label><input name="min_quantity" type="number" min=".01" step=".01" required></div><div><label>Maximum quantity</label><input name="max_quantity" type="number" min=".01" step=".01"></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Location / destination</label><input name="location" required></div><div><label>Quality requirements</label><input name="quality_requirements"></div><button>Create requirement</button></form><h3>Eligible matches and buyer interests</h3><div id="matches"></div></section>
+@@ -27,7 +27,14 @@ async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{Auth
+ function card(box,title,lines,buttons=[]){const c=document.createElement("article");c.className="card";const h=document.createElement("h3");h.textContent=title;c.append(h);lines.forEach(s=>{const p=document.createElement("p");p.textContent=s;c.append(p)});buttons.forEach(b=>{const x=document.createElement("button");x.textContent=b.label;if(b.alt)x.className="alt";if(b.danger)x.className="danger";x.onclick=b.run;c.append(x)});box.append(c)}
+ const data=f=>Object.fromEntries(new FormData(f).entries());
+ async function signIn(email,password){token=(await api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email,password})})).access_token;me=await api("/api/v1/auth/me");$("auth").classList.add("hidden");$("workspace").classList.remove("hidden");$("session").classList.remove("hidden");$("who").textContent=me.full_name+" · "+me.role;$("welcome").textContent=me.full_name+"'s workspace";$("status").textContent="Verification: "+me.verification_status;for(const [id,role] of [["farmer","farmer"],["buyer","buyer"],["providerPanel","logistics_provider"],["admin","admin"]])$(id).classList.toggle("hidden",me.role!==role);await refresh()}
+-async function refresh(){if(!me)return;if(me.role==="admin")await loadQueue();if(me.role==="farmer")await loadFarmerInterests();if(me.role==="buyer")await loadMatches();if(["buyer","farmer"].includes(me.role))await loadTransactions();if(me.role==="logistics_provider")await loadRequests()}
++async function refresh(){if(!me)return;if(me.role==="admin")await loadQueue();if(me.role==="farmer"){await loadRecords();await loadFarmerInterests()}if(me.role==="buyer")await loadMatches();if(["buyer","farmer"].includes(me.role))await loadTransactions();if(me.role==="logistics_provider")await loadRequests()}
++const readable=s=>s.replaceAll("_"," ");
++function field(box,label,value="",type="text",options){const l=document.createElement("label"),x=document.createElement(options?"select":"input");l.textContent=label;if(options)options.forEach(([v,t])=>x.add(new Option(t,v)));else{x.type=type;x.required=true}if(type==="number"){x.min=".01";x.step=".01"}x.value=value;x.id="f"+Math.random().toString(36).slice(2);l.htmlFor=x.id;box.append(l,x);return x}
++async function loadRecords(){const box=$("records"),report=await api("/api/v1/farm-records/report");box.replaceChildren();const rows=report.seasons.flatMap(s=>s.activities.map(a=>({...a,crop:s.crop_name}))).sort((a,b)=>b.id-a.id).slice(0,10);if(!rows.length)box.textContent="No records yet.";for(const r of rows)card(box,readable(r.type)+" · "+r.crop,[r.date+(r.quantity?" · "+r.quantity+" "+r.quantity_unit:""),r.description])}
++function confirmCard(result){const box=$("understood"),r=result.record,f=document.createElement("form");f.className="card";const h=document.createElement("h3");h.textContent="Is this correct?";const lines=["Activity: "+readable(r.activity_type),"Crop: "+(r.crop_name||"not stated"),"Quantity: "+(r.quantity?r.quantity+" "+r.quantity_unit:"not stated")];if(r.amount!=null)lines.push("Amount: "+r.currency+" "+r.amount);lines.push("Your words: "+r.description,result.read_by==="ai"?"Read by AI. Check it carefully.":"Read by the app's own rules.");f.append(h);lines.forEach(s=>{const p=document.createElement("p");p.textContent=s;f.append(p)});const date=field(f,"Date it happened",r.activity_date,"date");let season=null,extra=null;if(result.seasons.length)season=field(f,"Save under",result.seasons[0].id,"select",result.seasons.map(s=>[s.id,s.crop_name+" · "+s.season_name]));else{const note=document.createElement("p");note.textContent="You have no season for this crop yet. Fill this in once.";f.append(note);const area=r.activity_type==="planting"&&r.quantity&&["hectare","acre"].includes(r.quantity_unit);extra={crop:field(f,"Crop",r.crop_name||""),name:field(f,"Season name",r.activity_date.slice(0,4)+" season"),area:field(f,"Planted area",area?r.quantity:"","number"),unit:field(f,"Area unit",area?r.quantity_unit:"hectare","select",[["hectare","hectare"],["acre","acre"]])}}const yes=document.createElement("button");yes.textContent="Yes, save it";const no=document.createElement("button");no.type="button";no.className="alt";no.textContent="No, do not save";no.onclick=()=>{box.replaceChildren();msg("Nothing was saved.")};f.append(yes,no);
++let farm=null;if(extra)api("/api/v1/farm-records/farms").then(farms=>{if(farms.length)extra.farmId=farms[0].id;else{const part=document.createElement("div");farm={name:field(part,"Farm name"),location:field(part,"Farm location"),size:field(part,"Total farm size (same unit as planted area)","","number"),land:field(part,"How you hold the land","owned","select",["owned","leased","family","community","other"].map(x=>[x,x]))};yes.before(part)}extra.ready=true}).catch(x=>msg(x.message,true));
++f.onsubmit=async e=>{e.preventDefault();if(extra&&!extra.ready){msg("Still loading your farm. Try again.",true);return}yes.disabled=true;const post=(path,body)=>api("/api/v1/farm-records"+path,{method:"POST",body:JSON.stringify(body)});try{let seasonId=season&&Number(season.value);if(extra){if(!extra.farmId)extra.farmId=(await post("/farms",{farm_name:farm.name.value,location:farm.location.value,acreage:Number(farm.size.value),acreage_unit:extra.unit.value,land_access:farm.land.value})).id;if(!extra.seasonId)extra.seasonId=(await post("/seasons",{farm_profile_id:extra.farmId,crop_name:extra.crop.value.trim().toLowerCase(),season_name:extra.name.value,planted_area:Number(extra.area.value),area_unit:extra.unit.value})).id;seasonId=extra.seasonId}const{crop_name,...activity}=r;await post("/seasons/"+seasonId+"/activities",{...activity,season_id:seasonId,activity_date:date.value,source_channel:"web"});box.replaceChildren();$("message").reset();msg("Saved to your farm records.");await loadRecords()}catch(x){yes.disabled=false;msg(x.message,true)}};box.replaceChildren(f)}
++$("message").onsubmit=async e=>{e.preventDefault();const send=$("messageSend");send.disabled=true;$("understood").replaceChildren();msg("Reading your message. This can take up to 30 seconds.");try{const result=await api("/api/v1/farm-records/messages/preview",{method:"POST",body:JSON.stringify({text:$("messageText").value})});if(result.status==="understood"){confirmCard(result);msg("Please check before saving. Nothing is saved yet.")}else if(result.status==="problem")msg("This looks like a crop problem, not a finished activity. Please ask a local extension officer. Nothing was saved.",true);else msg("I could not understand that. Say what you did, for example: I planted 3 hectares of maize. Nothing was saved.",true)}catch(x){msg(x.message,true)}finally{send.disabled=false}};
+ $("role").onchange=()=>{$("business").classList.toggle("hidden",$("role").value==="farmer");$("provider").classList.toggle("hidden",$("role").value!=="logistics_provider")};
+ $("login").onsubmit=async e=>{e.preventDefault();try{await signIn($("email").value,$("password").value);msg("Signed in.")}catch(x){msg(x.message,true)}};
+ $("register").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const role=$("role").value,base={email:$("newEmail").value,full_name:$("name").value,password:$("newPassword").value};let path="/api/v1/auth/register",body=base;if(role==="buyer"){path+="/buyer";body={...base,organization_name:$("org").value,buyer_type:"wholesaler",phone:$("phone").value,location:$("location").value}}if(role==="logistics_provider"){path+="/logistics-provider";body={...base,organization_name:$("org").value,phone:$("phone").value,service_areas:$("areas").value.split(",").map(x=>x.trim()).filter(Boolean),transport_modes:$("modes").value.split(",").map(x=>x.trim()).filter(Boolean)}}try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.detail?.[0]?.msg||d.detail);msg("Account created. Admin verification is required before marketplace actions.");form.reset()}catch(x){msg(x.message,true)}};
+@@ -38,5 +45,5 @@ async function loadFarmerInterests(){const box=$("farmerInterests");box.replaceC
+ async function loadTransactions(){const box=$("transactions");box.replaceChildren();const ts=await api("/api/v1/transactions");if(!ts.length)box.textContent="No transactions yet.";for(const t of ts){const bs=[];if(t.status==="terms_proposed"&&me.role==="farmer")bs.push({label:"Confirm terms",run:async()=>{try{await api("/api/v1/transactions/"+t.id+"/confirm",{method:"POST"});msg("Transaction terms confirmed.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed")bs.push({label:"Request transport quotes",alt:true,run:async()=>{const destination=prompt("Transport destination",t.terms.delivery_location),pickup_date=prompt("Pickup date YYYY-MM-DD",t.terms.delivery_date),cargo_description=prompt("Cargo description","Produce bags");if(!destination||!pickup_date||!cargo_description)return;try{await api("/api/v1/transactions/"+t.id+"/logistics-requests",{method:"POST",body:JSON.stringify({destination,pickup_date,cargo_description})});msg("Transport quote request created.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed"&&me.role==="farmer")bs.push({label:"Report delivery",run:async()=>{const message=prompt("Delivery evidence note");if(!message)return;try{await api("/api/v1/transactions/"+t.id+"/delivery",{method:"POST",body:JSON.stringify({message})});msg("Delivery reported. Waiting for the buyer to confirm receipt.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="delivery_reported"&&me.role==="buyer")bs.push({label:"Confirm receipt",run:async()=>{try{const full=await api("/api/v1/transactions/"+t.id),note=full.events.filter(e=>e.event_type==="delivery_reported").map(e=>e.details.evidence_note)[0]||"";if(!confirm("Farmer's delivery note: "+note+"\n\nConfirm you received the produce?"))return;await api("/api/v1/transactions/"+t.id+"/delivery/confirm",{method:"POST"});msg("Receipt confirmed.");await refresh()}catch(x){msg(x.message,true)}}});if(["confirmed","delivery_reported","delivered"].includes(t.status))bs.push({label:"Report issue",danger:true,run:async()=>{const description=prompt("Describe the issue");if(!description)return;try{await api("/api/v1/transactions/"+t.id+"/issue",{method:"POST",body:JSON.stringify({description})});msg("Issue recorded.");await refresh()}catch(x){msg(x.message,true)}}});card(box,"Transaction #"+t.id,["Status: "+t.status,"Terms: "+JSON.stringify(t.terms)],bs);const qs=await api("/api/v1/transactions/"+t.id+"/logistics-quotes");for(const q of qs)card(box,"Transport quote #"+q.id,["Price: "+q.amount+" "+q.currency,"Transit days: "+q.estimated_days,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="submitted"||q.status==="awaiting_provider"?[{label:"Approve quote",alt:true,run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/approve",{method:"POST"});msg("Your quote approval is recorded.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}}
+ async function loadRequests(){const box=$("requests");box.replaceChildren();const rs=await api("/api/v1/logistics/requests");if(!rs.length)box.textContent="No open requests.";for(const r of rs)card(box,"Request #"+r.id,["Route: "+r.origin+" → "+r.destination,"Pickup: "+r.pickup_date,"Cargo: "+r.cargo_description],[{label:"Submit quote",run:async()=>{const amount=Number(prompt("Transport price","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),estimated_days=Number(prompt("Estimated days","2")),notes=prompt("Quote notes","");if(!amount||!estimated_days)return;try{await api("/api/v1/logistics/requests/"+r.id+"/quotes",{method:"POST",body:JSON.stringify({amount,currency,estimated_days,notes:notes||""})});msg("Quote submitted. Both transaction parties must approve before provider confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]);const mine=await api("/api/v1/logistics/my-quotes");for(const q of mine)card(box,"My quote #"+q.id,["Route: "+q.origin+" → "+q.destination,"Price: "+q.amount+" "+q.currency,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="awaiting_provider"?[{label:"Confirm booking",run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/provider-confirm",{method:"POST"});msg("Booking confirmed by provider.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
+ async function loadQueue(){const box=$("queue");box.replaceChildren();const cs=await api("/api/v1/admin/verification-cases");if(!cs.length)box.textContent="No pending verification cases.";for(const c of cs)card(box,c.subject_type+" #"+c.subject_id,["Submitted by: "+c.submitted_by,"Details: "+JSON.stringify(c.subject)],[{label:"Approve",run:async()=>{const reason=prompt("Approval reason","Details reviewed");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"approve",reason})});await refresh()}catch(x){msg(x.message,true)}}},{label:"Reject",danger:true,run:async()=>{const reason=prompt("Rejection reason","Insufficient evidence");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"reject",reason})});await refresh()}catch(x){msg(x.message,true)}}}])}
+-$("refresh").onclick=async()=>{try{await refresh();msg("Workspace refreshed.")}catch(x){msg(x.message,true)}};$("logout").onclick=()=>{token="";me=null;$("workspace").classList.add("hidden");$("session").classList.add("hidden");$("auth").classList.remove("hidden")};
++$("refresh").onclick=async()=>{try{await refresh();msg("Workspace refreshed.")}catch(x){msg(x.message,true)}};$("logout").onclick=()=>{token="";me=null;$("understood").replaceChildren();$("records").replaceChildren();$("message").reset();$("workspace").classList.add("hidden");$("session").classList.add("hidden");$("auth").classList.remove("hidden")};
+ </script></body></html>
+\ No newline at end of file
+diff --git a/tests/test_farm_messages.py b/tests/test_farm_messages.py
+new file mode 100644
+index 0000000..70e2754
+--- /dev/null
++++ b/tests/test_farm_messages.py
+@@ -0,0 +1,114 @@
++import json
++
++import httpx
++from app import llm
++from app.core.config import get_settings
++from test_procurement import account, client  # noqa: F401
++
++PREVIEW = "/api/v1/farm-records/messages/preview"
++HAUSA = "Na shuka masara a hekta uku yau"
++PLANTING = {"activity_type": "planting", "crop": "maize", "quantity": 3, "unit": "hectare"}
++
++
++def fake_models(monkeypatch, *replies):
++    """Each call takes the next reply: a dict to answer, or an int HTTP error."""
++    calls, queue = [], list(replies)
++
++    def post(url, **kwargs):
++        calls.append((kwargs["json"]["model"], kwargs["timeout"]))
++        reply = queue.pop(0)
++        request = httpx.Request("POST", url)
++        if isinstance(reply, int):
++            return httpx.Response(reply, request=request)
++        message = {"message": {"content": json.dumps(reply)}}
++        return httpx.Response(200, json={"choices": [message]}, request=request)
++
++    monkeypatch.setenv("AI_API_KEY", "test-key")
++    get_settings.cache_clear()
++    monkeypatch.setattr(llm.httpx, "post", post)
++    return calls
++
++
++def farmer(client):  # noqa: F811
++    return account(client, "farmer@example.com", "Test Farmer")
++
++
++def saved(client, headers):  # noqa: F811
++    report = client.get("/api/v1/farm-records/report", headers=headers).json()
++    return [a for season in report["seasons"] for a in season["activities"]]
++
++
++def test_preview_reads_hausa_and_saves_nothing(client, monkeypatch):  # noqa: F811
++    calls = fake_models(monkeypatch, PLANTING)
++    # Sign in after the settings reload, which changes the test signing key.
++    headers = farmer(client)
++    body = client.post(PREVIEW, headers=headers, json={"text": HAUSA}).json()
++    assert body["status"] == "understood"
++    assert body["read_by"] == "ai"
++    assert body["record"]["crop_name"] == "maize"
++    assert body["record"]["quantity"] == 3
++    assert body["seasons"] == []
++    assert calls == [("gemini-3.8-flash", 15.0)]
++    assert saved(client, headers) == []
++
++
++def test_second_model_is_tried_when_the_first_fails(client, monkeypatch):  # noqa: F811
++    calls = fake_models(monkeypatch, 503, PLANTING)
++    body = client.post(PREVIEW, headers=farmer(client), json={"text": HAUSA}).json()
++    assert body["status"] == "understood"
++    assert [model for model, _ in calls] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
++
++
++def test_second_model_differs_from_a_chosen_first_model(client, monkeypatch):  # noqa: F811
++    monkeypatch.setenv("AI_MODEL", "gemini-3.5-flash-lite")
++    calls = fake_models(monkeypatch, 503, PLANTING)
++    client.post(PREVIEW, headers=farmer(client), json={"text": HAUSA})
++    assert [model for model, _ in calls] == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
++
++
++def test_farmer_is_asked_to_try_again_when_both_fail(client, monkeypatch):  # noqa: F811
++    fake_models(monkeypatch, 503, 503)
++    # Sign in after the settings reload, which changes the test signing key.
++    headers = farmer(client)
++    response = client.post(PREVIEW, headers=headers, json={"text": HAUSA})
++    assert response.status_code == 503
++    assert "try again" in response.json()["detail"]
++    assert saved(client, headers) == []
++
++
++def test_english_rules_need_no_model_and_list_matching_season(client, monkeypatch):  # noqa: F811
++    calls = fake_models(monkeypatch)
++    # Sign in after the settings reload, which changes the test signing key.
++    headers = farmer(client)
++    farm = client.post("/api/v1/farm-records/farms", headers=headers, json={
++        "farm_name": "Home farm", "location": "Lafia", "acreage": 5, "land_access": "family",
++    }).json()
++    for crop in ("Corn", "rice"):
++        client.post("/api/v1/farm-records/seasons", headers=headers, json={
++            "farm_profile_id": farm["id"], "crop_name": crop,
++            "season_name": "2026 season", "planted_area": 3,
++        })
++    body = client.post(PREVIEW, headers=headers,
++                       json={"text": "I planted 3 hectares of maize"}).json()
++    assert body["read_by"] == "rules"
++    assert [s["crop_name"] for s in body["seasons"]] == ["Corn"]
++    assert calls == []
++
++
++def test_crop_problem_is_not_treated_as_an_activity(client, monkeypatch):  # noqa: F811
++    calls = fake_models(monkeypatch)
++    body = client.post(PREVIEW, headers=farmer(client),
++                       json={"text": "My maize leaves have yellow spots"}).json()
++    assert body == {"status": "problem"}
++    assert calls == []
++
++
++def test_without_a_key_unreadable_text_is_not_understood(client):  # noqa: F811
++    body = client.post(PREVIEW, headers=farmer(client), json={"text": HAUSA}).json()
++    assert body == {"status": "not_understood"}
++
++
++def test_preview_needs_a_signed_in_farmer(client):  # noqa: F811
++    assert client.post(PREVIEW, json={"text": HAUSA}).status_code in (401, 403)
++    buyer = account(client, "buyer@example.com", "Test Buyer", buyer=True)
++    assert client.post(PREVIEW, headers=buyer, json={"text": HAUSA}).status_code == 403

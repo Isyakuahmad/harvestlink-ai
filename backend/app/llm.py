@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT_MODEL = "gemini-3.8-flash"
+SECOND_MODEL = "gemini-3.5-flash-lite"
 
 ACTIVITIES = (
     "planting", "input_purchase", "pest_control", "irrigation", "harvest", "sale", "labour",
@@ -88,10 +89,13 @@ def validate_record(raw: str) -> dict | None:
     }
 
 
-def extract_record(text: str) -> dict | None:
+class ModelUnavailableError(Exception):
+    """No model replied, so the farmer should try again."""
+
+
+def _request_record(text: str, model: str, timeout: float) -> dict | None:
+    """Ask one model. Raises if it does not reply in the expected shape."""
     settings = get_settings()
-    if not settings.ai_api_key:
-        return None
     # Keep phone numbers, account numbers and email addresses out of the request.
     safe_text = re.sub(r"\S+@\S+|\+?\d{10,}", "[removed]", text)[:500]
     base_url = (settings.ai_base_url or DEFAULT_BASE_URL).rstrip("/")
@@ -100,18 +104,50 @@ def extract_record(text: str) -> dict | None:
             f"{base_url}/chat/completions",
             headers={"Authorization": f"Bearer {settings.ai_api_key}"},
             json={
-                "model": settings.ai_model or DEFAULT_MODEL,
+                "model": model,
                 "messages": [
                     {"role": "system", "content": _PROMPT},
                     {"role": "user", "content": safe_text},
                 ],
             },
-            timeout=8.0,
+            timeout=timeout,
         )
         response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-        return validate_record(content)
+        return validate_record(response.json()["choices"][0]["message"]["content"])
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         # Log the kind of failure only: never the key or the farmer's message.
         logger.warning("Model request failed: %s", type(exc).__name__)
+        raise ModelUnavailableError from None
+
+
+def _models() -> list[str]:
+    settings = get_settings()
+    first = settings.ai_model or DEFAULT_MODEL
+    second = settings.ai_fallback_model
+    base_url = (settings.ai_base_url or DEFAULT_BASE_URL).rstrip("/")
+    # The built-in second choice is a Gemini name, so only use it with Gemini.
+    if not second and base_url == DEFAULT_BASE_URL:
+        second = SECOND_MODEL if first != SECOND_MODEL else DEFAULT_MODEL
+    return [first, second] if second and second != first else [first]
+
+
+def extract_record(text: str) -> dict | None:
+    """One quick attempt, for the WhatsApp webhook."""
+    if not get_settings().ai_api_key:
         return None
+    try:
+        return _request_record(text, _models()[0], timeout=8.0)
+    except ModelUnavailableError:
+        return None
+
+
+def extract_record_with_retry(text: str) -> dict | None:
+    """For the dashboard, where the farmer can wait: longer, then a second model."""
+    if not get_settings().ai_api_key:
+        return None
+    for model in _models():
+        try:
+            return _request_record(text, model, timeout=15.0)
+        except ModelUnavailableError:
+            continue
+    raise ModelUnavailableError

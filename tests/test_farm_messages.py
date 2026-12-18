@@ -112,3 +112,49 @@ def test_preview_needs_a_signed_in_farmer(client):  # noqa: F811
     assert client.post(PREVIEW, json={"text": HAUSA}).status_code in (401, 403)
     buyer = account(client, "buyer@example.com", "Test Buyer", buyer=True)
     assert client.post(PREVIEW, headers=buyer, json={"text": HAUSA}).status_code == 403
+
+def test_farmer_can_confirm_a_message_into_an_owned_season(client, monkeypatch):  # noqa: F811
+    fake_models(monkeypatch, PLANTING)
+    headers = farmer(client)
+    preview = client.post(PREVIEW, headers=headers, json={"text": HAUSA})
+    assert preview.status_code == 200
+    assert saved(client, headers) == []
+
+    farm = client.post("/api/v1/farm-records/farms", headers=headers, json={
+        "farm_name": "Family farm", "location": "Lafia",
+        "acreage": 5, "acreage_unit": "hectare", "land_access": "family",
+    })
+    assert farm.status_code == 201, farm.text
+    season = client.post("/api/v1/farm-records/seasons", headers=headers, json={
+        "farm_profile_id": farm.json()["id"], "crop_name": "maize",
+        "season_name": "2026 rainy season", "planted_area": 3,
+        "area_unit": "hectare",
+    })
+    assert season.status_code == 201, season.text
+
+    record = preview.json()["record"]
+    saved_response = client.post(
+        f"/api/v1/farm-records/seasons/{season.json()['id']}/activities",
+        headers=headers,
+        json={
+            "season_id": season.json()["id"], "activity_type": record["activity_type"],
+            "description": "Farmer confirmed: " + HAUSA,
+            "activity_date": "2026-12-18", "quantity": record["quantity"],
+            "quantity_unit": record["quantity_unit"], "source_channel": "web",
+        },
+    )
+    assert saved_response.status_code == 201, saved_response.text
+    entries = saved(client, headers)
+    assert len(entries) == 1
+    assert entries[0]["description"] == "Farmer confirmed: " + HAUSA
+
+    another_farmer = account(client, "another-farmer@example.com", "Another Farmer")
+    private_report = client.get("/api/v1/farm-records/report", headers=another_farmer)
+    assert private_report.status_code == 200
+    assert private_report.json()["seasons"] == []
+    foreign_season = client.get(
+        f"/api/v1/farm-records/seasons/{season.json()['id']}/activities",
+        headers=another_farmer,
+    )
+    assert foreign_season.status_code == 404
+

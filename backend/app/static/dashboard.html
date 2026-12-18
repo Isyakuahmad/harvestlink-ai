@@ -31,9 +31,72 @@ async function refresh(){if(!me)return;if(me.role==="admin")await loadQueue();if
 const readable=s=>s.replaceAll("_"," ");
 function field(box,label,value="",type="text",options){const l=document.createElement("label"),x=document.createElement(options?"select":"input");l.textContent=label;if(options)options.forEach(([v,t])=>x.add(new Option(t,v)));else{x.type=type;x.required=true}if(type==="number"){x.min=".01";x.step=".01"}x.value=value;x.id="f"+Math.random().toString(36).slice(2);l.htmlFor=x.id;box.append(l,x);return x}
 async function loadRecords(){const box=$("records"),report=await api("/api/v1/farm-records/report");box.replaceChildren();const rows=report.seasons.flatMap(s=>s.activities.map(a=>({...a,crop:s.crop_name}))).sort((a,b)=>b.id-a.id).slice(0,10);if(!rows.length)box.textContent="No records yet.";for(const r of rows)card(box,readable(r.type)+" · "+r.crop,[r.date+(r.quantity?" · "+r.quantity+" "+r.quantity_unit:""),r.description])}
-function confirmCard(result){const box=$("understood"),r=result.record,f=document.createElement("form");f.className="card";const h=document.createElement("h3");h.textContent="Is this correct?";const lines=["Activity: "+readable(r.activity_type),"Crop: "+(r.crop_name||"not stated"),"Quantity: "+(r.quantity?r.quantity+" "+r.quantity_unit:"not stated")];if(r.amount!=null)lines.push("Amount: "+r.currency+" "+r.amount);lines.push("Your words: "+r.description,result.read_by==="ai"?"Read by AI. Check it carefully.":"Read by the app's own rules.");f.append(h);lines.forEach(s=>{const p=document.createElement("p");p.textContent=s;f.append(p)});const date=field(f,"Date it happened",r.activity_date,"date");let season=null,extra=null;if(result.seasons.length)season=field(f,"Save under",result.seasons[0].id,"select",result.seasons.map(s=>[s.id,s.crop_name+" · "+s.season_name]));else{const note=document.createElement("p");note.textContent="You have no season for this crop yet. Fill this in once.";f.append(note);const area=r.activity_type==="planting"&&r.quantity&&["hectare","acre"].includes(r.quantity_unit);extra={crop:field(f,"Crop",r.crop_name||""),name:field(f,"Season name",r.activity_date.slice(0,4)+" season"),area:field(f,"Planted area",area?r.quantity:"","number"),unit:field(f,"Area unit",area?r.quantity_unit:"hectare","select",[["hectare","hectare"],["acre","acre"]])}}const yes=document.createElement("button");yes.textContent="Yes, save it";const no=document.createElement("button");no.type="button";no.className="alt";no.textContent="No, do not save";no.onclick=()=>{box.replaceChildren();msg("Nothing was saved.")};f.append(yes,no);
-let farm=null;if(extra)api("/api/v1/farm-records/farms").then(farms=>{if(farms.length)extra.farmId=farms[0].id;else{const part=document.createElement("div");farm={name:field(part,"Farm name"),location:field(part,"Farm location"),size:field(part,"Total farm size (same unit as planted area)","","number"),land:field(part,"How you hold the land","owned","select",["owned","leased","family","community","other"].map(x=>[x,x]))};yes.before(part)}extra.ready=true}).catch(x=>msg(x.message,true));
-f.onsubmit=async e=>{e.preventDefault();if(extra&&!extra.ready){msg("Still loading your farm. Try again.",true);return}yes.disabled=true;const post=(path,body)=>api("/api/v1/farm-records"+path,{method:"POST",body:JSON.stringify(body)});try{let seasonId=season&&Number(season.value);if(extra){if(!extra.farmId)extra.farmId=(await post("/farms",{farm_name:farm.name.value,location:farm.location.value,acreage:Number(farm.size.value),acreage_unit:extra.unit.value,land_access:farm.land.value})).id;if(!extra.seasonId)extra.seasonId=(await post("/seasons",{farm_profile_id:extra.farmId,crop_name:extra.crop.value.trim().toLowerCase(),season_name:extra.name.value,planted_area:Number(extra.area.value),area_unit:extra.unit.value})).id;seasonId=extra.seasonId}const{crop_name,...activity}=r;await post("/seasons/"+seasonId+"/activities",{...activity,season_id:seasonId,activity_date:date.value,source_channel:"web"});box.replaceChildren();$("message").reset();msg("Saved to your farm records.");await loadRecords()}catch(x){yes.disabled=false;msg(x.message,true)}};box.replaceChildren(f)}
+async function confirmCard(result){
+ const box=$("understood"),r=result.record,post=(path,body)=>api("/api/v1/farm-records"+path,{method:"POST",body:JSON.stringify(body)});
+ let farms=[],seasons=[];
+ try{[farms,seasons]=await Promise.all([api("/api/v1/farm-records/farms"),api("/api/v1/farm-records/seasons")])}
+ catch(x){msg("Could not load your farm setup: "+x.message,true);return}
+ const f=document.createElement("form");f.className="card";
+ const h=document.createElement("h3");h.textContent="Check and correct your farm record";f.append(h);
+ const hint=document.createElement("p");hint.className="muted";hint.textContent="You can edit every interpreted field. Nothing is saved until you confirm.";f.append(hint);
+ const activity=field(f,"Activity",r.activity_type,"select",["land_preparation","planting","input_purchase","fertilising","pest_control","irrigation","labour","observation","harvest","sale","delivery","other"].map(x=>[x,readable(x)]));
+ const crop=field(f,"Crop",r.crop_name||"");
+ const quantity=field(f,"Quantity (optional)",r.quantity??"","number");quantity.required=false;
+ const unit=field(f,"Quantity unit (optional)",r.quantity_unit||"","select",[["","Not stated"],["kg","kg"],["bag","bag"],["tonne","tonne"],["litre","litre"],["hectare","hectare"],["acre","acre"]]);unit.required=false;
+ const amount=field(f,"Money amount (optional)",r.amount??"","number");amount.required=false;
+ const currency=field(f,"Currency (optional)",r.currency||"NGN");currency.required=false;currency.maxLength=3;
+ const dateInput=field(f,"Date it happened",r.activity_date||new Date().toISOString().slice(0,10),"date");
+ const description=field(f,"Description",r.description||"");description.required=true;
+ const seasonLabel=document.createElement("label");seasonLabel.textContent="Save under farm season";f.append(seasonLabel);
+ const seasonSelect=document.createElement("select");seasonSelect.style.width="100%";seasonSelect.style.padding="10px";seasonSelect.style.border="1px solid #cbd8ce";seasonSelect.style.borderRadius="7px";f.append(seasonSelect);
+ const setup=document.createElement("div");setup.className="card";f.append(setup);
+ const refreshSeasonOptions=()=>{
+  const matching=seasons.filter(s=>s.status==="active"&&(!crop.value.trim()||s.crop_name.trim().toLowerCase()===crop.value.trim().toLowerCase()));
+  seasonSelect.replaceChildren(new Option("Create a new season…","new"));
+  matching.forEach(s=>seasonSelect.add(new Option(s.crop_name+" · "+s.season_name,String(s.id))));
+  if(matching.length)seasonSelect.value=String(matching[0].id);
+  setup.classList.toggle("hidden",seasonSelect.value!=="new");
+ };
+ const farmSelect=field(setup,"Farm",farms[0]?.id??"new","select",[...farms.map(x=>[String(x.id),x.farm_name+" · "+x.location]),["new","Create a farm profile"]]);
+ const farmFields=document.createElement("div");setup.append(farmFields);
+ const farmName=field(farmFields,"Farm name","");
+ const farmLocation=field(farmFields,"Farm location","");
+ const farmSize=field(farmFields,"Total farm size","","number");
+ const land=field(farmFields,"Land access","family","select",["owned","leased","family","community","other"].map(x=>[x,x]));
+ const seasonName=field(setup,"Season name",new Date().getFullYear()+" season");
+ const plantedArea=field(setup,"Planted area","","number");
+ const areaUnit=field(setup,"Area unit","hectare","select",[["hectare","hectare"],["acre","acre"]]);
+ const toggleFarm=()=>farmFields.classList.toggle("hidden",farmSelect.value!=="new");
+ farmSelect.onchange=toggleFarm;toggleFarm();
+ seasonSelect.onchange=()=>setup.classList.toggle("hidden",seasonSelect.value!=="new");
+ crop.oninput=refreshSeasonOptions;refreshSeasonOptions();
+ const note=document.createElement("p");note.className="muted";note.textContent="Farm records are self-reported unless supporting evidence is added and reviewed.";f.append(note);
+ const yes=document.createElement("button");yes.textContent="Confirm and save";
+ const no=document.createElement("button");no.type="button";no.className="alt";no.textContent="Cancel";no.onclick=()=>{box.replaceChildren();msg("Nothing was saved.")};
+ f.append(yes,no);box.replaceChildren(f);
+ f.onsubmit=async e=>{
+  e.preventDefault();yes.disabled=true;
+  try{
+   let seasonId=seasonSelect.value==="new"?null:Number(seasonSelect.value);
+   if(!seasonId){
+    let farmId=farmSelect.value==="new"?null:Number(farmSelect.value);
+    if(!farmId){
+     if(!farmName.value.trim()||!farmLocation.value.trim()||!farmSize.value)throw Error("Complete the new farm details first.");
+     farmId=(await post("/farms",{farm_name:farmName.value.trim(),location:farmLocation.value.trim(),acreage:Number(farmSize.value),acreage_unit:areaUnit.value,land_access:land.value})).id;
+    }
+    if(!seasonName.value.trim()||!plantedArea.value)throw Error("Enter the season name and planted area. We will not guess these details.");
+    seasonId=(await post("/seasons",{farm_profile_id:farmId,crop_name:crop.value.trim(),season_name:seasonName.value.trim(),planted_area:Number(plantedArea.value),area_unit:areaUnit.value})).id;
+   }
+   const q=quantity.value.trim(),a=amount.value.trim();
+   await post("/seasons/"+seasonId+"/activities",{
+    season_id:seasonId,activity_type:activity.value,description:description.value.trim(),
+    activity_date:dateInput.value,quantity:q?Number(q):null,quantity_unit:q?unit.value||null:null,
+    amount:a?Number(a):null,currency:a?currency.value.trim().toUpperCase()||null:null,source_channel:"web"
+   });
+   box.replaceChildren();$("message").reset();msg("Farm record saved. It is marked as self-reported until supporting evidence is reviewed.");await loadRecords();
+  }catch(x){yes.disabled=false;msg(x.message,true)}
+ };
+}
 $("message").onsubmit=async e=>{e.preventDefault();const send=$("messageSend");send.disabled=true;$("understood").replaceChildren();msg("Reading your message. This can take up to 30 seconds.");try{const result=await api("/api/v1/farm-records/messages/preview",{method:"POST",body:JSON.stringify({text:$("messageText").value})});if(result.status==="understood"){confirmCard(result);msg("Please check before saving. Nothing is saved yet.")}else if(result.status==="problem")msg("This looks like a crop problem, not a finished activity. Please ask a local extension officer. Nothing was saved.",true);else msg("I could not understand that. Say what you did, for example: I planted 3 hectares of maize. Nothing was saved.",true)}catch(x){msg(x.message,true)}finally{send.disabled=false}};
 $("role").onchange=()=>{$("business").classList.toggle("hidden",$("role").value==="farmer");$("provider").classList.toggle("hidden",$("role").value!=="logistics_provider")};
 $("login").onsubmit=async e=>{e.preventDefault();try{await signIn($("email").value,$("password").value);msg("Signed in.")}catch(x){msg(x.message,true)}};

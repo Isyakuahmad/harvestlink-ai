@@ -66,7 +66,7 @@ async function confirmCard(result){
  const seasonName=field(setup,"Season name",new Date().getFullYear()+" season");
  const plantedArea=field(setup,"Planted area","","number");
  const areaUnit=field(setup,"Area unit","hectare","select",[["hectare","hectare"],["acre","acre"]]);
- const toggleFarm=()=>farmFields.classList.toggle("hidden",farmSelect.value!=="new");
+ const toggleFarm=()=>{const creating=farmSelect.value==="new";farmFields.classList.toggle("hidden",!creating);farmName.required=creating;farmLocation.required=creating;farmSize.required=creating};
  farmSelect.onchange=toggleFarm;toggleFarm();
  seasonSelect.onchange=()=>setup.classList.toggle("hidden",seasonSelect.value!=="new");
  crop.oninput=refreshSeasonOptions;refreshSeasonOptions();

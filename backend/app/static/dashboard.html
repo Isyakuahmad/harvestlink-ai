@@ -66,9 +66,8 @@ async function confirmCard(result){
  const seasonName=field(setup,"Season name",new Date().getFullYear()+" season");
  const plantedArea=field(setup,"Planted area","","number");
  const areaUnit=field(setup,"Area unit","hectare","select",[["hectare","hectare"],["acre","acre"]]);
- const toggleFarm=()=>{const creating=farmSelect.value==="new";farmFields.classList.toggle("hidden",!creating);farmName.required=creating;farmLocation.required=creating;farmSize.required=creating};
- farmSelect.onchange=toggleFarm;toggleFarm();
- seasonSelect.onchange=()=>setup.classList.toggle("hidden",seasonSelect.value!=="new");
+ const toggleSetup=()=>{const needsSeason=seasonSelect.value==="new",creatingFarm=needsSeason&&farmSelect.value==="new";setup.classList.toggle("hidden",!needsSeason);farmFields.classList.toggle("hidden",!creatingFarm);farmName.required=creatingFarm;farmLocation.required=creatingFarm;farmSize.required=creatingFarm;seasonName.required=needsSeason;plantedArea.required=needsSeason};
+ farmSelect.onchange=toggleSetup;seasonSelect.onchange=toggleSetup;toggleSetup();
  crop.oninput=refreshSeasonOptions;refreshSeasonOptions();
  const note=document.createElement("p");note.className="muted";note.textContent="Farm records are self-reported unless supporting evidence is added and reviewed.";f.append(note);
  const yes=document.createElement("button");yes.textContent="Confirm and save";

@@ -81,10 +81,10 @@ async function confirmCard(result){
     let farmId=farmSelect.value==="new"?null:Number(farmSelect.value);
     if(!farmId){
      if(!farmName.value.trim()||!farmLocation.value.trim()||!farmSize.value)throw Error("Complete the new farm details first.");
-     farmId=(await post("/farms",{farm_name:farmName.value.trim(),location:farmLocation.value.trim(),acreage:Number(farmSize.value),acreage_unit:areaUnit.value,land_access:land.value})).id;
+     const createdFarm=await post("/farms",{farm_name:farmName.value.trim(),location:farmLocation.value.trim(),acreage:Number(farmSize.value),acreage_unit:areaUnit.value,land_access:land.value});farmId=createdFarm.id;farms.push(createdFarm);farmSelect.add(new Option(createdFarm.farm_name+" · "+createdFarm.location,String(farmId)));farmSelect.value=String(farmId);toggleSetup();
     }
     if(!seasonName.value.trim()||!plantedArea.value)throw Error("Enter the season name and planted area. We will not guess these details.");
-    seasonId=(await post("/seasons",{farm_profile_id:farmId,crop_name:crop.value.trim(),season_name:seasonName.value.trim(),planted_area:Number(plantedArea.value),area_unit:areaUnit.value})).id;
+    const createdSeason=await post("/seasons",{farm_profile_id:farmId,crop_name:crop.value.trim(),season_name:seasonName.value.trim(),planted_area:Number(plantedArea.value),area_unit:areaUnit.value});seasonId=createdSeason.id;seasons.push({...createdSeason,farm_profile_id:farmId});seasonSelect.add(new Option(createdSeason.crop_name+" · "+createdSeason.season_name,String(seasonId)));seasonSelect.value=String(seasonId);toggleSetup();
    }
    const q=quantity.value.trim(),a=amount.value.trim();
    await post("/seasons/"+seasonId+"/activities",{

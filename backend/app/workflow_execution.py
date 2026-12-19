@@ -1,8 +1,8 @@
 """Database-backed, resumable execution for marketplace offer workflows."""
 import logging
 import time
-from threading import Event
 from datetime import UTC, datetime, timedelta
+from threading import Event
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import or_

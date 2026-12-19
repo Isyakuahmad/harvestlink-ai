@@ -2,7 +2,7 @@
 
 ## Current deployment boundary
 
-This is a competition MVP deployment guide, not a claim of production-scale readiness. The local default is SQLite. PostgreSQL URL normalization and the psycopg 3 driver are now included, but the managed-PostgreSQL deployment still needs a live migration, concurrency and restore smoke test before production use. SQLite deployments require one application instance and a persistent writable disk; do not run multiple replicas against one SQLite file.
+This is a competition MVP deployment guide, not a claim of production-scale readiness. The local default is SQLite. PostgreSQL URL normalization and the psycopg 3 driver are included, and CI now applies Alembic migrations and checks the FastAPI health endpoint against a PostgreSQL 16 service. The actual Render deployment, managed-database concurrency and restore process still need to be verified before production use. SQLite deployments require one application instance and a persistent writable disk; do not run multiple replicas against one SQLite file.
 
 ## Required environment
 

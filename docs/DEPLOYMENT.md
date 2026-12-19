@@ -15,7 +15,8 @@ Copy `.env.example` to `.env` and set:
 | `DEBUG` | `false` |
 | `DATABASE_URL` | `sqlite:////data/harvestlink.db` when using the Docker volume below |
 | `SECRET_KEY` | Unique random secret of at least 32 characters; never use the example value |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Keep short; default is 30 |\n| `WORKFLOW_WORKER_ENABLED` | `false` for Docker Compose with a separate worker; `true` only for the single-instance Render demo |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Keep short; default is 30 |
+| `WORKFLOW_WORKER_ENABLED` | `false` for Docker Compose with a separate worker; `true` only for the single-instance Render demo |
 | `WHATSAPP_VERIFY_TOKEN` | Optional; set only when configuring the Meta webhook |
 | `WHATSAPP_APP_SECRET` | Optional Meta app secret; store as a secret |
 | `WHATSAPP_ACCESS_TOKEN` | Optional Meta access token; store as a secret |

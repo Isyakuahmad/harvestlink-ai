@@ -2,7 +2,7 @@
 
 ## Current deployment boundary
 
-This is a competition MVP deployment guide, not a claim of production-scale readiness. The current application uses SQLAlchemy and SQLite by default. Deploy one application instance with a persistent writable disk for the SQLite database. Do not run multiple application replicas against the same SQLite file. A PostgreSQL production setup requires adding and validating the appropriate database driver and deployment tests first.
+This is a competition MVP deployment guide, not a claim of production-scale readiness. The local default is SQLite. PostgreSQL URL normalization and the psycopg 3 driver are now included, but the managed-PostgreSQL deployment still needs a live migration, concurrency and restore smoke test before production use. SQLite deployments require one application instance and a persistent writable disk; do not run multiple replicas against one SQLite file.
 
 ## Required environment
 
@@ -15,7 +15,7 @@ Copy `.env.example` to `.env` and set:
 | `DEBUG` | `false` |
 | `DATABASE_URL` | `sqlite:////data/harvestlink.db` when using the Docker volume below |
 | `SECRET_KEY` | Unique random secret of at least 32 characters; never use the example value |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Keep short; default is 30 |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Keep short; default is 30 |\n| `WORKFLOW_WORKER_ENABLED` | `false` for Docker Compose with a separate worker; `true` only for the single-instance Render demo |
 | `WHATSAPP_VERIFY_TOKEN` | Optional; set only when configuring the Meta webhook |
 | `WHATSAPP_APP_SECRET` | Optional Meta app secret; store as a secret |
 | `WHATSAPP_ACCESS_TOKEN` | Optional Meta access token; store as a secret |

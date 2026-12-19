@@ -61,6 +61,24 @@ The image includes the Alembic configuration and migration directory. The dashbo
 - Open `/docs` for the API reference.
 - Confirm that the application can write to `/data` and that the volume remains attached after container replacement.
 
+## Free competition-demo deployment on Render
+
+The repository includes a `render.yaml` Blueprint for a temporary demo deployment. It creates:
+- One free Docker web service running FastAPI and the durable workflow worker in the same process.
+- One free PostgreSQL database, with SQLAlchemy/ Alembic configured to use psycopg 3.
+- A generated production `SECRET_KEY`, production mode and a database health check.
+- An opt-in first-deploy administrator bootstrap.
+
+To use it, connect this repository and the `feature/farm-message-box` branch to Render, create a Blueprint from `render.yaml`, and provide `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` when prompted. The deploy command applies migrations before creating the administrator and starting Uvicorn. Remove `BOOTSTRAP_ADMIN_PASSWORD` from the service environment after the first successful deploy. Do not reuse the demo password elsewhere.
+
+**Free-tier limitations:** Render free web services sleep after 15 minutes without traffic and may restart; the first request after sleep can take about a minute. The in-process workflow worker is asleep while the web service is spun down, then resumes when the service wakes. The free PostgreSQL database is limited to 1 GB, has no backups and expires after 30 days. This is suitable only for a short-lived competition demo, not a production service or long-term farmer record storage. Keep an export/backup of demo data and upgrade the database before expiry if the project continues. A separate always-on worker, persistent disk and production-grade database require paid resources.
+
+The regular Docker Compose deployment continues to run the API and worker as separate services. Leave `WORKFLOW_WORKER_ENABLED=false` there; Compose starts `python -m app.workflow_execution` as its own worker.
+
+### Cloudflare boundary
+
+The existing FastAPI application, Alembic migrations and durable worker require a long-running Python container and PostgreSQL. Do not deploy this backend as a Cloudflare Worker by copying the Docker command: Workers are not a drop-in Docker/Python host. For the competition demo, keep the application on Render and use Cloudflare for DNS and the custom domain if one is available. Add the custom domain to Render first, then create the exact DNS record Render provides in Cloudflare. Keep DNS-only until Render verifies the domain and provisions TLS; only then consider enabling Cloudflare proxy. The app remains served from the same origin, so its dashboard's relative `/api/v1` requests continue to work without a separate CORS configuration.
+
 ## Administrator bootstrap
 
 Create the administrator from the server, after running `alembic upgrade head`:

@@ -1,4 +1,6 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Event, Thread
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -20,7 +22,38 @@ from app.routers.whatsapp_farmer import router as whatsapp_farmer_router
 from app.routers.workflows import router as workflows_router
 
 settings = get_settings()
-app = FastAPI(title=settings.app_name, version="0.3.0", debug=settings.debug)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    worker_thread = None
+    stop_event = None
+    if settings.workflow_worker_enabled:
+        from app.workflow_execution import run_forever
+
+        stop_event = Event()
+        worker_thread = Thread(
+            target=run_forever,
+            kwargs={"stop_event": stop_event},
+            name="harvestlink-workflow-worker",
+            daemon=True,
+        )
+        worker_thread.start()
+    try:
+        yield
+    finally:
+        if stop_event is not None:
+            stop_event.set()
+        if worker_thread is not None:
+            worker_thread.join(timeout=5)
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.3.0",
+    debug=settings.debug,
+    lifespan=lifespan,
+)
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(workflows_router)

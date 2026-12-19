@@ -205,6 +205,26 @@ A delivery report is a participant-submitted record, not independent proof that 
 
 Migration `0007_logistics_quotes` adds provider profiles, quote requests and quotations. Run `alembic upgrade head`.
 
+### Aggregator, storage and market intelligence
+
+The dashboard now exposes the existing verified-participant workflows:
+- Buyer profile types include exporter, wholesaler, retailer, processor, aggregator/storekeeper and independent storage operator.
+- Aggregators can record stock lots only when they hold the stock and provide an ownership/lot reference. Buyers can submit price-and-quantity offers; aggregator acceptance reserves stock, and cancellation releases the reservation.
+- Aggregators can request compatible storage for their own stock. Storage operators register facilities with accepted commodities and capacity, then review and accept requests. Stock ownership remains with the aggregator.
+- Farmers can attach HTTPS evidence links to activity records, create scoped expiring report links for a named recipient, and revoke access.
+- Verified participants can submit sourced market-price observations. Observations remain pending until an administrator reviews them; only approved observations appear in market summaries.
+- Administrators can review farmer evidence and market observations and inspect the audit log.
+- Farmer dashboard tools include WhatsApp link challenges, crop-health case recording and three-day weather forecasts. Live WhatsApp delivery still requires Meta credentials, an HTTPS webhook and the official business number.
+
+Additional endpoints:
+- `GET /api/v1/auth/profile` — signed-in participant profile details.
+- `GET /api/v1/storage/profile` and `GET /api/v1/storage/bookings` — own facility and booking views.
+- `GET /api/v1/farm-records/admin/evidence` — administrator evidence review queue.
+- `GET /api/v1/market-intelligence/admin/observations` — administrator market observation review queue.
+- `GET /api/v1/admin/audit-logs` — recent administrative audit records.
+
+
+
 ### Web dashboard
 
 Open `/dashboard` after starting the API. The responsive role-based workspace supports account registration and sign-in, administrator verification, farmer offers, buyer requirements and matches, buyer interest, farmer responses, transaction terms, logistics quotations, approvals and provider confirmation. The API documentation remains available at `/docs`.

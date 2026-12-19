@@ -271,3 +271,45 @@ def test_workflow_retries_and_exposes_manual_retry_after_exhaustion(client):
 def test_offer_requires_authentication(client):
     response = client.post("/api/v1/workflows/produce-offers", headers={"Idempotency-Key": "no-auth-key-123"}, json={})
     assert response.status_code == 401
+
+
+
+def test_farmer_workflow_list_shows_own_agent_progress_only(client):
+    owner_headers = register_and_login(client, "workflow-owner@example.com", "Workflow Owner")
+    other_headers = register_and_login(client, "workflow-other@example.com", "Workflow Other")
+    payload = {
+        "crop_name": "maize",
+        "quantity": 4,
+        "unit": "tonne",
+        "quality_description": "Clean dry maize",
+        "location": "Lafia, Nasarawa",
+        "available_on": date.today().isoformat(),
+    }
+    submitted = client.post(
+        "/api/v1/workflows/produce-offers",
+        headers={**owner_headers, "Idempotency-Key": "workflow-list-owner-123"},
+        json=payload,
+    )
+    assert submitted.status_code == 202
+    run_id = submitted.json()["workflow_run_id"]
+
+    before = client.get("/api/v1/workflows", headers=owner_headers)
+    assert before.status_code == 200
+    assert len(before.json()) == 1
+    assert before.json()[0]["workflow_run_id"] == run_id
+    assert before.json()[0]["status"] == "queued"
+    assert before.json()[0]["offer"]["crop_name"] == "maize"
+
+    other = client.get("/api/v1/workflows", headers=other_headers)
+    assert other.status_code == 200
+    assert other.json() == []
+
+    run_pending_once(client.app.state.workflow_session_factory)
+    after = client.get("/api/v1/workflows", headers=owner_headers)
+    assert after.status_code == 200
+    item = after.json()[0]
+    assert item["status"] == "completed"
+    assert [task["agent_name"] for task in item["agent_tasks"]] == [
+        "farmer", "trust", "buyer_matching", "orchestrator"
+    ]
+    assert item["result"]["listing_status"] == "pending_review"

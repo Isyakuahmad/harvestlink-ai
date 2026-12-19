@@ -20,8 +20,8 @@ jobs:
         run: node scripts/check_dashboard.mjs
       - name: Check Cloudflare Worker JavaScript
         run: node --input-type=module --check < cloudflare/worker.js
-      - name: Validate Render deployment blueprint
-        run: python -c "import yaml; yaml.safe_load(open('render.yaml', encoding='utf-8'))"
+      - name: Validate deployment configuration
+        run: python -c "import tomllib, yaml; yaml.safe_load(open('render.yaml', encoding='utf-8')); tomllib.load(open('wrangler.toml', 'rb'))"
       - run: pytest
       - name: Build Docker image
         run: docker build -t harvestlink-ai:ci .

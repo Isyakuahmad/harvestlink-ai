@@ -38,6 +38,7 @@ jobs:
         run: |
           alembic upgrade head
           python -c "from sqlalchemy import create_engine, text; engine = create_engine('postgresql+psycopg://harvestlink:ci-secret@localhost:5432/harvestlink'); connection = engine.connect(); connection.execute(text('SELECT 1')); connection.close(); engine.dispose()"
+          python -c "from fastapi.testclient import TestClient; from app.main import app; client = TestClient(app); response = client.get('/health'); assert response.status_code == 200, response.text; client.close()"
       - name: Check Cloudflare Worker JavaScript
         run: node --input-type=module --check < cloudflare/worker.js
       - name: Validate deployment configuration

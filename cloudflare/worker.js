@@ -16,7 +16,14 @@ export default {
 
     const incoming = new URL(request.url);
     const target = new URL(incoming.pathname + incoming.search, backend);
-    // Pass through auth headers, method and request body. Do not cache API responses.
-    return fetch(new Request(target.toString(), request), { cache: "no-store" });
+    // Pass through auth headers, method and request body; never cache authenticated data.
+    const upstream = await fetch(new Request(target.toString(), request));
+    const headers = new Headers(upstream.headers);
+    headers.set("Cache-Control", "no-store");
+    return new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers,
+    });
   },
 };

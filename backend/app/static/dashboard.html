@@ -173,7 +173,7 @@ async function loadAggregator() {
     label: "Request storage",
     alt: true,
     run: async () => {
-     const defaultKg = lot.available_quantity * (lot.unit === "tonne" ? 1000 : 1);
+     const defaultKg = lot.unit === "tonne" ? lot.available_quantity * 1000 : lot.unit === "kg" ? lot.available_quantity : "";
      const quantityKg = Number(prompt("Storage quantity in kg", String(defaultKg)));
      if (!quantityKg) return;
      try {

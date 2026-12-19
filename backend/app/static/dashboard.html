@@ -135,19 +135,170 @@ async function loadRequests(){const box=$("requests");box.replaceChildren();cons
 async function loadQueue(){const box=$("queue");box.replaceChildren();const cs=await api("/api/v1/admin/verification-cases");if(!cs.length)box.textContent="No pending verification cases.";for(const c of cs)card(box,c.subject_type+" #"+c.subject_id,["Submitted by: "+c.submitted_by,"Details: "+JSON.stringify(c.subject)],[{label:"Approve",run:async()=>{const reason=prompt("Approval reason","Details reviewed");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"approve",reason})});await refresh()}catch(x){msg(x.message,true)}}},{label:"Reject",danger:true,run:async()=>{const reason=prompt("Rejection reason","Insufficient evidence");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"reject",reason})});await refresh()}catch(x){msg(x.message,true)}}}])}
 
 async function loadRequirements(){const box=$("requirements");box.replaceChildren();const rows=await api("/api/v1/buyer-requirements");if(!rows.length)box.textContent="No procurement requirements yet.";for(const r of rows)card(box,"Requirement #"+r.id+" · "+r.crop_name,["Quantity: "+r.min_quantity+"–"+(r.max_quantity??"open")+" "+r.unit,"Destination: "+r.location,"Status: "+(r.is_active?"Active":"Inactive")])}
-async function loadAggregator(){
- const lots=await api("/api/v1/marketplace/aggregator-stock"),offers=await api("/api/v1/aggregator/stock/offers"),deals=await api("/api/v1/aggregator/stock/deals");
- const lb=$("stockLots");lb.replaceChildren();if(!lots.length)lb.textContent="No aggregator stock has been listed.";
- for(const lot of lots){const buttons=[];if(!["aggregator","storekeeper","storage_operator"].includes(me.buyer_type))buttons.push({label:"Make stock offer",run:async()=>{const quantity=Number(prompt("Quantity to offer ("+lot.unit+")",String(lot.available_quantity))),price=Number(prompt("Price per "+lot.unit,"")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase();if(!quantity||!price)return;try{await api("/api/v1/aggregator/stock/"+lot.id+"/offers",{method:"POST",body:JSON.stringify({quantity,unit:lot.unit,price_per_unit:price,currency,message:"Buyer offer submitted from dashboard"})});msg("Stock offer submitted; aggregator must accept before reservation.");await loadAggregator()}catch(x){msg(x.message,true)}}});
- if(lot.is_owner&&me.buyer_type!=="storage_operator"&&lot.location)buttons.push({label:"Request storage",alt:true,run:async()=>{const kg=Number(prompt("Storage quantity in kg",String(lot.available_quantity*(lot.unit==="tonne"?1000:1))));if(!kg)return;try{await api("/api/v1/storage/bookings",{method:"POST",body:JSON.stringify({stock_lot_id:lot.id,quantity_kg:kg})});msg("Storage request submitted to a compatible facility.");await loadStorage()}catch(x){msg(x.message,true)}}});
- card(lb,lot.crop_name+" · "+lot.available_quantity+" "+lot.unit,["Location: "+lot.location,"Quality: "+(lot.quality_description||"Not specified"),"Reserved: "+lot.reserved_quantity+" of "+lot.quantity],buttons)}
- const ob=$("stockOffers");ob.replaceChildren();if(!offers.length)ob.textContent="No stock offers yet.";for(const o of offers){const buttons=[];if(["aggregator","storekeeper"].includes(me.buyer_type)&&o.status==="pending")buttons.push({label:"Accept and reserve",run:async()=>{try{await api("/api/v1/aggregator/stock/offers/"+o.id+"/decision",{method:"POST",body:JSON.stringify({decision:"accept",message:"Accepted"})});msg("Offer accepted and stock reserved.");await loadAggregator()}catch(x){msg(x.message,true)}}},{label:"Reject",danger:true,run:async()=>{try{await api("/api/v1/aggregator/stock/offers/"+o.id+"/decision",{method:"POST",body:JSON.stringify({decision:"reject",message:"Not accepted"})});await loadAggregator()}catch(x){msg(x.message,true)}}});card(ob,"Stock offer #"+o.id,["Lot: "+o.stock_lot_id,"Quantity: "+o.quantity+" "+o.unit,"Price: "+o.price_per_unit+" "+o.currency+" / "+o.unit,"Status: "+o.status],buttons)}
- const db=$("stockDeals");db.replaceChildren();if(!deals.length)db.textContent="No reserved stock deals.";for(const d of deals)card(db,"Deal #"+d.id,["Stock lot: "+d.stock_lot_id,"Quantity: "+d.quantity+" "+d.unit,"Total: "+d.total_value+" "+d.currency,"Status: "+d.status],d.status==="reserved"?[{label:"Cancel reservation",danger:true,run:async()=>{if(!confirm("Release this stock reservation?"))return;try{await api("/api/v1/aggregator/stock/deals/"+d.id+"/cancel",{method:"POST"});await loadAggregator()}catch(x){msg(x.message,true)}}}]:[])}
+async function loadAggregator() {
+ const [lots, offers, deals] = await Promise.all([
+  api("/api/v1/marketplace/aggregator-stock"),
+  api("/api/v1/aggregator/stock/offers"),
+  api("/api/v1/aggregator/stock/deals")
+ ]);
+ const lotBox = $("stockLots");
+ lotBox.replaceChildren();
+ if (!lots.length) lotBox.textContent = "No aggregator stock has been listed.";
+ for (const lot of lots) {
+  const buttons = [];
+  if (!["aggregator", "storekeeper", "storage_operator"].includes(me.buyer_type)) {
+   buttons.push({
+    label: "Make stock offer",
+    run: async () => {
+     const quantity = Number(prompt("Quantity to offer (" + lot.unit + ")", String(lot.available_quantity)));
+     const price = Number(prompt("Price per " + lot.unit, ""));
+     const currency = (prompt("Currency", "NGN") || "NGN").toUpperCase();
+     if (!quantity || !price) return;
+     try {
+      await api("/api/v1/aggregator/stock/" + lot.id + "/offers", {
+       method: "POST",
+       body: JSON.stringify({
+        quantity, unit: lot.unit, price_per_unit: price, currency,
+        message: "Buyer offer submitted from dashboard"
+       })
+      });
+      msg("Stock offer submitted; aggregator must accept before reservation.");
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  if (lot.is_owner && me.buyer_type !== "storage_operator") {
+   buttons.push({
+    label: "Request storage",
+    alt: true,
+    run: async () => {
+     const defaultKg = lot.available_quantity * (lot.unit === "tonne" ? 1000 : 1);
+     const quantityKg = Number(prompt("Storage quantity in kg", String(defaultKg)));
+     if (!quantityKg) return;
+     try {
+      await api("/api/v1/storage/bookings", {
+       method: "POST",
+       body: JSON.stringify({ stock_lot_id: lot.id, quantity_kg: quantityKg })
+      });
+      msg("Storage request submitted to a compatible facility.");
+      await loadStorage();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(lotBox, lot.crop_name + " · " + lot.available_quantity + " " + lot.unit, [
+   "Location: " + lot.location,
+   "Quality: " + (lot.quality_description || "Not specified"),
+   "Reserved: " + lot.reserved_quantity + " of " + lot.quantity
+  ], buttons);
+ }
+ const offerBox = $("stockOffers");
+ offerBox.replaceChildren();
+ if (!offers.length) offerBox.textContent = "No stock offers yet.";
+ for (const offer of offers) {
+  const buttons = [];
+  if (["aggregator", "storekeeper"].includes(me.buyer_type) && offer.status === "pending") {
+   buttons.push({
+    label: "Accept and reserve",
+    run: async () => {
+     try {
+      await api("/api/v1/aggregator/stock/offers/" + offer.id + "/decision", {
+       method: "POST", body: JSON.stringify({ decision: "accept", message: "Accepted" })
+      });
+      msg("Offer accepted and stock reserved.");
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+   buttons.push({
+    label: "Reject",
+    danger: true,
+    run: async () => {
+     try {
+      await api("/api/v1/aggregator/stock/offers/" + offer.id + "/decision", {
+       method: "POST", body: JSON.stringify({ decision: "reject", message: "Not accepted" })
+      });
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(offerBox, "Stock offer #" + offer.id, [
+   "Lot: " + offer.stock_lot_id,
+   "Quantity: " + offer.quantity + " " + offer.unit,
+   "Price: " + offer.price_per_unit + " " + offer.currency + " / " + offer.unit,
+   "Status: " + offer.status
+  ], buttons);
+ }
+ const dealBox = $("stockDeals");
+ dealBox.replaceChildren();
+ if (!deals.length) dealBox.textContent = "No reserved stock deals.";
+ for (const deal of deals) {
+  const buttons = [];
+  if (deal.status === "reserved") {
+   buttons.push({
+    label: "Cancel reservation",
+    danger: true,
+    run: async () => {
+     if (!confirm("Release this stock reservation?")) return;
+     try {
+      await api("/api/v1/aggregator/stock/deals/" + deal.id + "/cancel", { method: "POST" });
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(dealBox, "Deal #" + deal.id, [
+   "Stock lot: " + deal.stock_lot_id,
+   "Quantity: " + deal.quantity + " " + deal.unit,
+   "Total: " + deal.total_value + " " + deal.currency,
+   "Status: " + deal.status
+  ], buttons);
+ }
 }
-async function loadStorage(){
- const [profile,bookings]=await Promise.all([api("/api/v1/storage/profile"),api("/api/v1/storage/bookings")]);
- const pbox=$("storageProfile");pbox.replaceChildren();if(profile)card(pbox,profile.facility_name,["Location: "+profile.location,"Capacity: "+profile.capacity_kg+" kg","Accepted commodities: "+profile.accepted_commodities.join(", ")]);else if(me.buyer_type==="storage_operator")pbox.textContent="Register your facility to receive compatible storage requests.";else pbox.textContent="Storage facility profiles are managed by verified storage-operator accounts.";
- const box=$("storageBookings");box.replaceChildren();if(!bookings.length)box.textContent="No storage bookings yet.";for(const b of bookings)card(box,"Storage booking #"+b.id+" · "+(b.crop_name||"stock"),["Quantity: "+b.quantity_kg+" kg","Facility: "+(b.facility_name||"Assigned operator"),"Status: "+b.status,"Stock lot: "+b.stock_lot_id],me.buyer_type==="storage_operator"&&b.status==="requested"?[{label:"Accept storage request",run:async()=>{try{await api("/api/v1/storage/bookings/"+b.id+"/accept",{method:"POST"});msg("Storage request accepted.");await loadStorage()}catch(x){msg(x.message,true)}}}]:[])}
+async function loadStorage() {
+ const [profile, bookings] = await Promise.all([
+  api("/api/v1/storage/profile"),
+  api("/api/v1/storage/bookings")
+ ]);
+ const profileBox = $("storageProfile");
+ profileBox.replaceChildren();
+ if (profile) {
+  card(profileBox, profile.facility_name, [
+   "Location: " + profile.location,
+   "Capacity: " + profile.capacity_kg + " kg",
+   "Accepted commodities: " + profile.accepted_commodities.join(", ")
+  ]);
+ } else if (me.buyer_type === "storage_operator") {
+  profileBox.textContent = "Register your facility to receive compatible storage requests.";
+ } else {
+  profileBox.textContent = "Storage facility profiles are managed by verified storage-operator accounts.";
+ }
+ const bookingBox = $("storageBookings");
+ bookingBox.replaceChildren();
+ if (!bookings.length) bookingBox.textContent = "No storage bookings yet.";
+ for (const booking of bookings) {
+  const buttons = [];
+  if (me.buyer_type === "storage_operator" && booking.status === "requested") {
+   buttons.push({
+    label: "Accept storage request",
+    run: async () => {
+     try {
+      await api("/api/v1/storage/bookings/" + booking.id + "/accept", { method: "POST" });
+      msg("Storage request accepted.");
+      await loadStorage();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(bookingBox, "Storage booking #" + booking.id + " · " + (booking.crop_name || "stock"), [
+   "Quantity: " + booking.quantity_kg + " kg",
+   "Facility: " + (booking.facility_name || "Assigned operator"),
+   "Status: " + booking.status,
+   "Stock lot: " + booking.stock_lot_id
+  ], buttons);
+ }
 }
 async function loadWhatsApp(){const box=$("whatsappStatus");box.replaceChildren();const s=await api("/api/v1/whatsapp/link-status");card(box,"WhatsApp connection",[s.linked?"Linked and verified":"Not linked",s.phone_e164||"No number registered",s.location_shared?"Location shared":"No location shared"],s.phone_e164?[{label:"Unlink WhatsApp",danger:true,run:async()=>{if(!confirm("Remove the WhatsApp link from this account?"))return;try{await api("/api/v1/whatsapp/link",{method:"DELETE"});await loadWhatsApp()}catch(x){msg(x.message,true)}}}]:[])}
 async function loadPlantHealth(){const box=$("plantHealthCases");box.replaceChildren();const cases=await api("/api/v1/plant-health/cases");if(!cases.length)box.textContent="No crop health cases recorded.";for(const p of cases)card(box,"Case #"+p.case_id+" · "+p.crop_name,["Location: "+p.farm_location,"Symptoms: "+p.symptoms,"Severity: "+p.severity,"Status: "+p.status,"Guidance: "+(p.guidance?.summary||"Awaiting review"),"This is preliminary guidance, not a diagnosis or pesticide prescription."])}

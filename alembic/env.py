@@ -8,7 +8,7 @@ from app import (  # noqa: F401
 )
 from app.core.config import get_settings
 from app.db import Base, normalize_database_url
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from alembic import context
 
@@ -49,6 +49,22 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            # Existing revision identifiers exceed PostgreSQL's default VARCHAR(32).
+            # Preserve the alembic_version table and widen it in-place for old and new DBs.
+            connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS alembic_version "
+                    "(version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+                )
+            )
+            connection.execute(
+                text(
+                    "ALTER TABLE alembic_version "
+                    "ALTER COLUMN version_num TYPE VARCHAR(128)"
+                )
+            )
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

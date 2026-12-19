@@ -128,6 +128,15 @@ def market_summary(
             "market_name": market_name, "period_days": days, **summary}
 
 
+@router.get("/admin/observations")
+def list_observations_for_review(db: Db, user: CurrentUser):
+    if user.role != "admin" or not user.is_active:
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    rows = db.query(MarketPriceObservation).filter(
+        MarketPriceObservation.verification_status == "pending_review"
+    ).order_by(MarketPriceObservation.created_at.asc()).limit(100).all()
+    return [_observation_view(row) for row in rows]
+
 @router.post("/observations/{observation_id}/review")
 def review_observation(observation_id: int, decision: str, db: Db, user: CurrentUser):
     if user.role != "admin" or not user.is_active:

@@ -65,6 +65,30 @@ def register_buyer(payload: BuyerRegister, db: DatabaseSession):
     return user
 
 
+@router.get("/profile")
+def profile(user: CurrentUser, db: DatabaseSession):
+    buyer = db.query(BuyerProfile).filter(BuyerProfile.user_id == user.id).first()
+    logistics = db.query(LogisticsProviderProfile).filter(
+        LogisticsProviderProfile.user_id == user.id
+    ).first()
+    return {
+        "user_id": user.id,
+        "role": user.role,
+        "verification_status": user.verification_status,
+        "buyer_profile": ({
+            "organization_name": buyer.organization_name,
+            "buyer_type": buyer.buyer_type,
+            "phone": buyer.phone,
+            "location": buyer.location,
+        } if buyer else None),
+        "logistics_profile": ({
+            "organization_name": logistics.organization_name,
+            "phone": logistics.phone,
+            "service_areas": logistics.service_areas,
+            "transport_modes": logistics.transport_modes,
+        } if logistics else None),
+    }
+
 @router.post("/login", response_model=TokenResponse)
 def login(payload: UserLogin, db: DatabaseSession):
     user = db.query(User).filter(User.email == payload.email.lower()).first()

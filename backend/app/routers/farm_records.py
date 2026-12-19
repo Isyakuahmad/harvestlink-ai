@@ -366,6 +366,25 @@ def require_admin(user: CurrentUser) -> User:
 AdminUser = Annotated[User, Depends(require_admin)]
 
 
+@router.get("/admin/evidence")
+def list_evidence_for_review(db: DatabaseSession, reviewer: AdminUser):
+    rows = db.query(FarmEvidence).filter(
+        FarmEvidence.verification_level != "independently_verified"
+    ).order_by(FarmEvidence.created_at.asc()).limit(100).all()
+    return [
+        {
+            "id": row.id,
+            "farmer_user_id": row.farmer_user_id,
+            "activity_id": row.activity_id,
+            "evidence_type": row.evidence_type,
+            "evidence_uri": row.evidence_uri,
+            "description": row.description,
+            "verification_level": row.verification_level,
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]
+
 @router.post("/admin/evidence/{evidence_id}/verify")
 def verify_evidence(evidence_id: int, reason: Annotated[str, Query(min_length=5, max_length=1000)],
                     db: DatabaseSession, reviewer: AdminUser):

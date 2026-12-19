@@ -138,6 +138,21 @@ def test_admin_can_review_evidence_and_market_observations(client):
         json={"evidence_type": "photo", "evidence_uri": "https://files.example/field.jpg"},
     )
     assert evidence.status_code == 201
+    grant = client.post("/api/v1/farm-records/sharing", headers=farmer_headers, json={
+        "recipient_name": "Demo Bank", "recipient_type": "bank",
+        "purpose": "Farm activity history review", "expires_in_days": 7,
+    })
+    assert grant.status_code == 201, grant.text
+    token = grant.json()["access_token"]
+    shared = client.get(f"/api/v1/farm-records/shared/{token}")
+    assert shared.status_code == 200
+    assert shared.json()["recipient"] == "Demo Bank"
+    revoked = client.delete(
+        f"/api/v1/farm-records/sharing/{grant.json()['share_id']}",
+        headers=farmer_headers,
+    )
+    assert revoked.status_code == 204
+    assert client.get(f"/api/v1/farm-records/shared/{token}").status_code == 404
     assert client.get("/api/v1/farm-records/admin/evidence", headers=farmer_headers).status_code == 403
     evidence_queue = client.get("/api/v1/farm-records/admin/evidence", headers=admin)
     assert evidence_queue.status_code == 200

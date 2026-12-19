@@ -88,6 +88,25 @@ The request closes after one provider confirms. Other quotations cannot create a
 
 A buyer or farmer can record a delivery report with a short evidence note, or report an issue. A delivery report is a participant-submitted statement; it is not independent proof of delivery. For a live pilot, attach independently checkable delivery evidence and verify the physical outcome outside this demo.
 
+## 8. Optional aggregator and storage workflow
+
+1. Register a buyer account with business role **Aggregator / storekeeper**, then have the administrator approve it.
+2. Sign in as the aggregator and record a stock lot with a real ownership/lot reference. Do not enter a third-party supplier lead as owned stock.
+3. Register a separate verified buyer account and submit a stock offer against the lot.
+4. Return to the aggregator account and accept the offer. The platform reserves the quantity; cancelling the deal releases the reservation.
+5. Register a verified buyer account with business role **Independent storage operator** and register a facility with capacity and accepted commodities.
+6. As the stock-owning aggregator, request storage for its lot. As the storage operator, review and accept the request. Ownership remains with the aggregator.
+
+## 9. Optional market intelligence and farmer evidence
+
+- A verified participant submits a dated price observation with its source, unit, currency and price range. It remains pending until an administrator reviews it.
+- Only approved observations appear in the market summary; no prices are invented when there is insufficient evidence.
+- A farmer can attach an HTTPS evidence link to a saved activity and create a scoped, expiring report link for a named recipient. The farmer can revoke that link.
+- A farmer can record a crop-health case and request a three-day forecast using coordinates. The crop-health guidance is preliminary and is not a diagnosis or pesticide prescription.
+- WhatsApp link challenges can be generated in the farmer dashboard. Live message exchange remains disabled until the Meta business number, credentials and HTTPS webhook are configured and tested.
+
+
+
 ## Expected demonstration
 
 The demo should show a traceable journey:

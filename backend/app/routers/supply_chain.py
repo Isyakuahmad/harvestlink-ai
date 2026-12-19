@@ -101,7 +101,7 @@ def list_aggregator_stock(db: Db, user: CurrentUser):
              "reserved_quantity": lot.reserved_quantity,
              "available_quantity": lot.quantity - lot.reserved_quantity,
              "unit": lot.unit, "quality_description": lot.quality_description,
-             "location": lot.location} for lot in lots]
+             "location": lot.location, "is_owner": lot.aggregator_user_id == user.id} for lot in lots]
 
 
 @router.post("/storage/profile", status_code=201)

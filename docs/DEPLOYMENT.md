@@ -75,9 +75,18 @@ To use it, connect this repository and the `feature/farm-message-box` branch to 
 
 The regular Docker Compose deployment continues to run the API and worker as separate services. Leave `WORKFLOW_WORKER_ENABLED=false` there; Compose starts `python -m app.workflow_execution` as its own worker.
 
-### Cloudflare boundary
+### Cloudflare edge proxy
 
-The existing FastAPI application, Alembic migrations and durable worker require a long-running Python container and PostgreSQL. Do not deploy this backend as a Cloudflare Worker by copying the Docker command: Workers are not a drop-in Docker/Python host. For the competition demo, keep the application on Render and use Cloudflare for DNS and the custom domain if one is available. Add the custom domain to Render first, then create the exact DNS record Render provides in Cloudflare. Keep DNS-only until Render verifies the domain and provisions TLS; only then consider enabling Cloudflare proxy. The app remains served from the same origin, so its dashboard's relative `/api/v1` requests continue to work without a separate CORS configuration.
+The FastAPI application, Alembic migrations and durable worker still run on Render; Cloudflare is an HTTPS edge proxy, not the Python runtime. The repository includes `cloudflare/worker.js` and `wrangler.toml` to forward dashboard, API and docs requests to the Render backend without caching authenticated responses.
+
+After the Render service is deployed:
+1. Install/use Wrangler and authenticate: `npx wrangler@latest login`.
+2. Deploy the proxy: `npx wrangler@latest deploy`.
+3. Set the backend origin as a Worker secret: `npx wrangler@latest secret put BACKEND_ORIGIN`. Enter the HTTPS Render service origin only, for example `https://harvestlink-ai-demo.onrender.com` (no path).
+4. Open the Worker `workers.dev` URL. It should serve the HarvestLink dashboard at `/dashboard`, API docs at `/docs`, and health at `/health`.
+5. If using a custom domain, attach it to the Worker in Cloudflare after the proxy works. Do not point it at the FastAPI service separately unless you intentionally want to bypass the edge proxy.
+
+The Worker forwards the incoming path, query, method, authorization headers and body to the configured HTTPS backend. It rejects missing or non-HTTPS backend origins and sets `Cache-Control: no-store`. It does not store database records, run the agent workflow or replace the Render service.
 
 ## Administrator bootstrap
 

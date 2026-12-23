@@ -1,13 +1,16 @@
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.agents.evidence import evidence_gaps, farmer_facts
 from app.db import get_db
 from app.dependencies import get_current_user
+from app.llm import ModelUnavailableError, explain_match
 from app.matching import remaining_kg, to_kg
 from app.models import AuditLog, BuyerRequirement, MatchCandidate, ProduceListing, User, WorkflowRun
 from app.procurement_models import (
@@ -139,7 +142,11 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
         raise HTTPException(status_code=403, detail="A verified buyer account is required")
     rows = _visible_matches(db, user.id)
     output = []
+    facts_by_farmer: dict = {}
     for match, requirement, listing, farmer, left_kg in rows:
+        key = (farmer.id, listing.crop_name)
+        if key not in facts_by_farmer:
+            facts_by_farmer[key] = farmer_facts(db, farmer.id, listing.crop_name)
         output.append({
             "match_id": match.id,
             "requirement_id": requirement.id,
@@ -156,8 +163,41 @@ def list_buyer_matches(db: DatabaseSession, user: CurrentUser):
             "match_score": match.score,
             "reasons": match.reasons_json,
             "farmer_name": farmer.full_name,
+            "evidence": evidence_gaps(listing, match.reasons_json, facts_by_farmer[key]),
         })
     return output
+
+
+@router.post("/marketplace/matches/{match_id}/explain")
+async def explain_buyer_match(match_id: int, db: DatabaseSession, user: CurrentUser,
+                              language: str = Query(default="en", pattern="^(en|ha)$")):
+    """A short AI-written explanation. The rules decide; the model only words them."""
+    if user.role != "buyer" or user.verification_status != "verified":
+        raise HTTPException(status_code=403, detail="A verified buyer account is required")
+    rows = [row for row in _visible_matches(db, user.id) if row[0].id == match_id]
+    if not rows:
+        raise HTTPException(status_code=404, detail="Eligible match not found")
+    match, requirement, listing, farmer, left_kg = rows[0]
+    gaps = evidence_gaps(listing, match.reasons_json, farmer_facts(db, farmer.id, listing.crop_name))
+    # Send facts only: no farmer name, contact details or location of the farm.
+    facts = "\n".join([
+        f"Crop: {listing.crop_name}",
+        f"Still available: {round(left_kg / to_kg(1, listing.unit), 3)} {listing.unit}",
+        f"Buyer needs at least: {requirement.min_quantity:g} {requirement.unit}",
+        f"Match score: {match.score}",
+        "Why it matches: " + "; ".join(match.reasons_json),
+        "Confirmed: " + "; ".join(gaps["known"]),
+        "Not yet confirmed: " + ("; ".join(g["item"] for g in gaps["missing"]) or "nothing"),
+    ])
+    db.rollback()
+    try:
+        text = await run_in_threadpool(explain_match, facts, language)
+    except ModelUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="The AI service is busy. Please try again. The details above are still correct.",
+        ) from None
+    return {"explanation": text, "language": language, "written_by_ai": text is not None}
 
 
 @router.post("/marketplace/matches/{match_id}/interest", status_code=201)

@@ -101,7 +101,7 @@ def list_aggregator_stock(db: Db, user: CurrentUser):
              "reserved_quantity": lot.reserved_quantity,
              "available_quantity": lot.quantity - lot.reserved_quantity,
              "unit": lot.unit, "quality_description": lot.quality_description,
-             "location": lot.location} for lot in lots]
+             "location": lot.location, "is_owner": lot.aggregator_user_id == user.id} for lot in lots]
 
 
 @router.post("/storage/profile", status_code=201)
@@ -198,6 +198,54 @@ def accept_storage_booking(booking_id: int, db: Db, user: CurrentUser):
     db.commit()
     return {"id": booking.id, "status": booking.status, "stock_lot_id": booking.stock_lot_id}
 
+
+@router.get("/storage/profile")
+def get_storage_profile(db: Db, user: CurrentUser):
+    if user.role != "buyer" or user.verification_status != "verified":
+        raise HTTPException(status_code=403, detail="A verified account is required")
+    profile = db.query(StorageOperatorProfile).filter(
+        StorageOperatorProfile.user_id == user.id
+    ).first()
+    if profile is None:
+        return None
+    return {
+        "id": profile.id,
+        "facility_name": profile.facility_name,
+        "location": profile.location,
+        "capacity_kg": profile.capacity_kg,
+        "accepted_commodities": profile.accepted_commodities,
+    }
+
+
+@router.get("/storage/bookings")
+def list_storage_bookings(db: Db, user: CurrentUser):
+    if user.role != "buyer" or user.verification_status != "verified":
+        raise HTTPException(status_code=403, detail="A verified marketplace account is required")
+    rows = db.query(StorageBooking).filter(
+        (StorageBooking.requested_by_user_id == user.id)
+        | (StorageBooking.operator_user_id == user.id)
+    ).order_by(StorageBooking.created_at.desc()).all()
+    output = []
+    for row in rows:
+        lot = db.query(AggregatorStockLot).filter(
+            AggregatorStockLot.id == row.stock_lot_id
+        ).first()
+        profile = db.query(StorageOperatorProfile).filter(
+            StorageOperatorProfile.user_id == row.operator_user_id
+        ).first()
+        output.append({
+            "id": row.id,
+            "stock_lot_id": row.stock_lot_id,
+            "crop_name": lot.crop_name if lot else None,
+            "stock_location": lot.location if lot else None,
+            "quantity_kg": row.quantity_kg,
+            "status": row.status,
+            "requested_by_user_id": row.requested_by_user_id,
+            "operator_user_id": row.operator_user_id,
+            "facility_name": profile.facility_name if profile else None,
+            "created_at": row.created_at,
+        })
+    return output
 
 @router.post("/workflows/agent-runs", status_code=201)
 def run_workflow_agent(payload: AgentRunCreate, db: Db, user: CurrentUser):

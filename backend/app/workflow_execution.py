@@ -2,6 +2,7 @@
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from threading import Event
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import or_
@@ -247,11 +248,14 @@ def run_pending_once(session_factory=SessionLocal) -> int | None:
         db.close()
 
 
-def run_forever(poll_seconds: float = 2.0) -> None:
-    while True:
+def run_forever(poll_seconds: float = 2.0, stop_event: Event | None = None) -> None:
+    while stop_event is None or not stop_event.is_set():
         claimed = run_pending_once()
         if claimed is None:
-            time.sleep(poll_seconds)
+            if stop_event is None:
+                time.sleep(poll_seconds)
+            else:
+                stop_event.wait(poll_seconds)
 
 
 if __name__ == "__main__":

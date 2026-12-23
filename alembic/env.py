@@ -7,8 +7,8 @@ from app import (  # noqa: F401
     supply_chain_models,
 )
 from app.core.config import get_settings
-from app.db import Base
-from sqlalchemy import engine_from_config, pool
+from app.db import Base, normalize_database_url
+from sqlalchemy import engine_from_config, pool, text
 
 from alembic import context
 
@@ -21,7 +21,7 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    url = get_settings().database_url
+    url = normalize_database_url(get_settings().database_url)
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -42,13 +42,29 @@ def run_migrations_online() -> None:
         return
 
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = get_settings().database_url
+    configuration["sqlalchemy.url"] = normalize_database_url(get_settings().database_url)
     connectable = engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            # Existing revision identifiers exceed PostgreSQL's default VARCHAR(32).
+            # Preserve the alembic_version table and widen it in-place for old and new DBs.
+            connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS alembic_version "
+                    "(version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+                )
+            )
+            connection.execute(
+                text(
+                    "ALTER TABLE alembic_version "
+                    "ALTER COLUMN version_num TYPE VARCHAR(128)"
+                )
+            )
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

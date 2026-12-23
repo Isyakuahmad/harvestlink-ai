@@ -7,6 +7,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: harvestlink
+          POSTGRES_PASSWORD: ci-secret
+          POSTGRES_DB: harvestlink
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U harvestlink -d harvestlink"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,6 +30,19 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
       - run: ruff check .
+      - name: Check dashboard JavaScript and element references
+        run: node scripts/check_dashboard.mjs
+      - name: Smoke test PostgreSQL migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://harvestlink:ci-secret@localhost:5432/harvestlink
+        run: |
+          alembic upgrade head
+          python -c "from sqlalchemy import create_engine, text; engine = create_engine('postgresql+psycopg://harvestlink:ci-secret@localhost:5432/harvestlink'); connection = engine.connect(); connection.execute(text('SELECT 1')); connection.close(); engine.dispose()"
+          python -c "from fastapi.testclient import TestClient; from app.main import app; client = TestClient(app); response = client.get('/health'); assert response.status_code == 200, response.text; client.close()"
+      - name: Check Cloudflare Worker JavaScript
+        run: node --input-type=module --check < cloudflare/worker.js
+      - name: Validate deployment configuration
+        run: python -c "import tomllib, yaml; yaml.safe_load(open('render.yaml', encoding='utf-8')); tomllib.load(open('wrangler.toml', 'rb'))"
       - run: pytest
       - name: Build Docker image
         run: docker build -t harvestlink-ai:ci .

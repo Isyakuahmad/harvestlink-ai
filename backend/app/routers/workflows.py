@@ -75,6 +75,48 @@ def list_buyer_requirements(db: DatabaseSession, user: CurrentUser):
     ]
 
 
+@router.get("/workflows")
+def list_farmer_workflows(db: DatabaseSession, user: CurrentUser):
+    """Return the signed-in farmer's recent offer workflows and their agent stages."""
+    if user.role != "farmer":
+        raise HTTPException(status_code=403, detail="Farmer accounts only")
+
+    runs = (
+        db.query(WorkflowRun)
+        .filter(WorkflowRun.farmer_user_id == user.id)
+        .order_by(WorkflowRun.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    summaries = []
+    for run in runs:
+        tasks = (
+            db.query(AgentTask)
+            .filter(AgentTask.workflow_run_id == run.id)
+            .order_by(AgentTask.id.asc())
+            .all()
+        )
+        summaries.append({
+            "workflow_run_id": run.id,
+            "listing_id": run.listing_id,
+            "status": run.status,
+            "offer": run.result_json.get("request", {}),
+            "result": run.result_json.get("response"),
+            "attempt_count": run.attempt_count,
+            "max_attempts": run.max_attempts,
+            "last_error": _public_error(run),
+            "agent_tasks": [
+                {
+                    "agent_name": task.agent_name,
+                    "status": task.status,
+                    "output": task.output_json,
+                }
+                for task in tasks
+            ],
+        })
+    return summaries
+
+
 @router.post("/workflows/produce-offers", status_code=202)
 def submit_produce_offer(
     payload: ProduceOfferInput,

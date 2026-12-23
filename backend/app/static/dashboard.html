@@ -9,34 +9,315 @@
 <div class="grid"><form id="login"><h3>Sign in</h3><label>Email</label><input id="email" type="email" required><label>Password</label><input id="password" type="password" required><button>Sign in</button></form>
 <form id="register"><h3>Create account</h3><label>Account type</label><select id="role"><option value="farmer">Farmer</option><option value="buyer">Buyer / exporter / retailer / processor</option><option value="logistics_provider">Logistics provider</option></select>
 <label>Full name</label><input id="name" required><label>Email</label><input id="newEmail" type="email" required><label>Password (10+ characters)</label><input id="newPassword" type="password" minlength="10" required>
-<div id="business" class="hidden"><label>Organisation name</label><input id="org"><label>Phone</label><input id="phone"><label>Business location</label><input id="location"></div>
+<div id="business" class="hidden"><div id="buyerTypeWrap"><label>Business role</label><select id="buyerType"><option value="exporter">Exporter</option><option value="wholesaler">Wholesaler</option><option value="retailer">Retailer / shop owner</option><option value="processor">Processor</option><option value="aggregator">Aggregator / storekeeper</option><option value="storage_operator">Independent storage operator</option></select></div><label>Organisation name</label><input id="org"><label>Phone</label><input id="phone"><label>Business location</label><input id="location"></div>
 <div id="provider" class="hidden"><label>Service areas (comma separated)</label><input id="areas" placeholder="Nasarawa, Abuja"><label>Transport modes</label><input id="modes" placeholder="truck, van"></div><button>Create account</button></form></div></section>
 <section id="workspace" class="hidden"><div class="panel row"><div><h2 id="welcome"></h2><p class="muted" id="status"></p></div><button id="refresh" class="alt">Refresh</button></div>
 <section id="admin" class="panel hidden"><h2>Verification queue</h2><div id="queue"></div></section>
-<section id="farmer" class="panel hidden"><h2>Farmer workspace</h2><form id="offer" class="grid">
+<section id="farmer" class="panel hidden"><h2>Farmer workspace</h2><form id="message"><label for="messageText">Tell us what you did on the farm (English or Hausa)</label><input id="messageText" minlength="3" maxlength="500" placeholder="Na shuka masara a hekta uku yau" required><p class="muted">Your message may be sent to an AI service to read it. Do not include names or phone numbers.</p><button id="messageSend">Read my message</button></form><div id="understood"></div><h3>Saved farm records</h3><div id="records"></div><h3>Share a farm report</h3><form id="shareForm" class="grid"><div><label>Recipient name</label><input name="recipient_name" required></div><div><label>Recipient type</label><select name="recipient_type"><option value="bank">Bank</option><option value="microfinance">Microfinance</option><option value="government_programme">Government programme</option><option value="cooperative">Cooperative</option><option value="grant_provider">Grant provider</option><option value="other">Other</option></select></div><div><label>Purpose</label><input name="purpose" required></div><div><label>Expires in days</label><input name="expires_in_days" type="number" min="1" max="90" value="14" required></div><button>Create private report link</button></form><div id="shares"></div><h3>Connect your WhatsApp account</h3><form id="whatsappLinkForm" class="grid"><div><label>WhatsApp number (international format)</label><input name="phone_e164" placeholder="+2348012345678" pattern="\+[1-9][0-9]{7,14}" required></div><button>Generate one-time link code</button></form><div id="whatsappStatus"></div><h3>Crop health report</h3><form id="plantHealthForm" class="grid"><div><label>Crop</label><input name="crop_name" required></div><div><label>Farm location</label><input name="farm_location" required></div><div><label>Symptoms observed</label><input name="symptoms" minlength="5" required></div><div><label>Affected area (%)</label><input name="affected_area_percent" type="number" min="0" max="100" step=".1"></div><div><label>Severity</label><select name="severity"><option>unknown</option><option>low</option><option>moderate</option><option>high</option></select></div><div><label>Photo URL (HTTPS, optional)</label><input name="photo_uri" type="url"></div><button>Submit crop health case</button></form><div id="plantHealthCases"></div><h3>Local weather forecast</h3><form id="climateForm" class="grid"><div><label>Latitude</label><input name="latitude" type="number" min="-90" max="90" step=".000001" required></div><div><label>Longitude</label><input name="longitude" type="number" min="-180" max="180" step=".000001" required></div><button>Get three-day forecast</button></form><div id="climateResults"></div><h3>Produce offer progress</h3><div id="offers"></div><h3>Sell produce</h3><form id="offer" class="grid">
 <div><label>Crop</label><input name="crop_name" required></div><div><label>Quantity</label><input name="quantity" type="number" min=".01" step=".01" required></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Available date</label><input name="available_on" type="date" required></div><div><label>Location</label><input name="location" required></div><div><label>Quality description</label><input name="quality_description" required></div><div><label>Asking price (optional)</label><input name="asking_price" type="number" min=".01" step=".01"></div><div><label>Currency</label><input name="currency" maxlength="3" placeholder="NGN"></div><button>Submit produce offer</button></form><h3>Buyer interests</h3><div id="farmerInterests"></div></section>
 <section id="buyer" class="panel hidden"><h2>Buyer workspace</h2><form id="requirement" class="grid">
-<div><label>Crop required</label><input name="crop_name" required></div><div><label>Minimum quantity</label><input name="min_quantity" type="number" min=".01" step=".01" required></div><div><label>Maximum quantity</label><input name="max_quantity" type="number" min=".01" step=".01"></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Location / destination</label><input name="location" required></div><div><label>Quality requirements</label><input name="quality_requirements"></div><button>Create requirement</button></form><h3>Eligible matches and buyer interests</h3><div id="matches"></div></section>
-<section id="providerPanel" class="panel hidden"><h2>Logistics quotation requests</h2><div id="requests"></div></section>
+<div><label>Crop required</label><input name="crop_name" required></div><div><label>Minimum quantity</label><input name="min_quantity" type="number" min=".01" step=".01" required></div><div><label>Maximum quantity</label><input name="max_quantity" type="number" min=".01" step=".01"></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Location / destination</label><input name="location" required></div><div><label>Quality requirements</label><input name="quality_requirements"></div><button>Create requirement</button></form><h3>My procurement requirements</h3><div id="requirements"></div><h3>Eligible matches and buyer interests</h3><div id="matches"></div></section>
+<section id="aggregatorPanel" class="panel hidden"><h2>Aggregator inventory and stock offers</h2><form id="stockForm" class="grid hidden"><div><label>Crop</label><input name="crop_name" required></div><div><label>Quantity</label><input name="quantity" type="number" min=".01" step=".01" required></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option></select></div><div><label>Location</label><input name="location" required></div><div><label>Quality description</label><input name="quality_description"></div><div><label>Ownership / lot reference</label><input name="ownership_reference" required></div><div><label>Approved source listing ID (optional)</label><input name="source_listing_id" type="number" min="1"></div><button>Record owned stock</button></form><h3>Available aggregator stock</h3><div id="stockLots"></div><h3>Stock offers</h3><div id="stockOffers"></div><h3>Reserved deals</h3><div id="stockDeals"></div></section><section id="storagePanel" class="panel hidden"><h2>Independent storage services</h2><form id="storageProfileForm" class="grid hidden"><div><label>Facility name</label><input name="facility_name" required></div><div><label>Location</label><input name="location" required></div><div><label>Capacity (kg)</label><input name="capacity_kg" type="number" min=".01" step=".01" required></div><div><label>Accepted commodities (comma separated)</label><input name="accepted_commodities" placeholder="maize, sesame" required></div><button>Register storage facility</button></form><div id="storageProfile"></div><h3>Storage bookings</h3><div id="storageBookings"></div></section><section id="marketPanel" class="panel hidden"><h2>Market intelligence (evidence-backed observations)</h2><form id="marketObservationForm" class="grid"><div><label>Commodity</label><input name="commodity" required></div><div><label>Market name</label><input name="market_name" required></div><div><label>State</label><input name="state" required></div><div><label>Observed on</label><input name="observed_on" type="date" required></div><div><label>Unit</label><select name="unit"><option>kg</option><option>tonne</option><option>bag</option><option>crate</option><option>litre</option></select></div><div><label>Currency</label><input name="currency" value="NGN" maxlength="3" required></div><div><label>Minimum price</label><input name="min_price" type="number" min=".01" step=".01" required></div><div><label>Modal price</label><input name="modal_price" type="number" min=".01" step=".01" required></div><div><label>Maximum price</label><input name="max_price" type="number" min=".01" step=".01" required></div><div><label>Quality grade</label><input name="quality_grade"></div><div><label>Source name</label><input name="source_name" required></div><div><label>Source URL (optional)</label><input name="source_url" type="url"></div><button>Submit price observation for review</button></form><form id="marketSearch" class="grid"><div><label>Commodity to analyse</label><input name="commodity" required></div><div><label>State (optional)</label><input name="state"></div><div><label>Market (optional)</label><input name="market_name"></div><div><label>Days (1–365)</label><input name="days" type="number" min="1" max="365" value="30"></div><button>View approved market summary</button></form><div id="marketResults"></div></section><section id="adminReviewPanel" class="panel hidden"><h2>Evidence and market-data review</h2><h3>Farmer evidence</h3><div id="evidenceQueue"></div><h3>Market observations</h3><div id="marketQueue"></div><h3>Audit trail</h3><div id="auditLogs"></div></section><section id="providerPanel" class="panel hidden"><h2>Logistics quotation requests</h2><div id="requests"></div></section>
 <section class="panel"><h2>My transactions</h2><div id="transactions"></div></section></section></main>
 <footer>HarvestLink AI · Nigeria-first procurement coordination demo</footer>
 <script>
 let token="",me=null;const $=id=>document.getElementById(id);
 function msg(s,err=false){$("notice").textContent=s;$("notice").classList.remove("hidden","error");if(err)$("notice").classList.add("error")}
 async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail?.[0]?.msg||d.detail||"Request failed ("+r.status+")");return d}
-function card(box,title,lines,buttons=[]){const c=document.createElement("article");c.className="card";const h=document.createElement("h3");h.textContent=title;c.append(h);lines.forEach(s=>{const p=document.createElement("p");p.textContent=s;c.append(p)});buttons.forEach(b=>{const x=document.createElement("button");x.textContent=b.label;if(b.alt)x.className="alt";if(b.danger)x.className="danger";x.onclick=b.run;c.append(x)});box.append(c)}
+function card(box,title,lines,buttons=[]){const c=document.createElement("article");c.className="card";const h=document.createElement("h3");h.textContent=title;c.append(h);lines.forEach(s=>{const p=document.createElement("p");p.textContent=s;c.append(p)});buttons.forEach(b=>{const x=document.createElement("button");x.textContent=b.label;if(b.alt)x.className="alt";if(b.danger)x.className="danger";x.onclick=b.run;c.append(x)});box.append(c);return c}
 const data=f=>Object.fromEntries(new FormData(f).entries());
-async function signIn(email,password){token=(await api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email,password})})).access_token;me=await api("/api/v1/auth/me");$("auth").classList.add("hidden");$("workspace").classList.remove("hidden");$("session").classList.remove("hidden");$("who").textContent=me.full_name+" · "+me.role;$("welcome").textContent=me.full_name+"'s workspace";$("status").textContent="Verification: "+me.verification_status;for(const [id,role] of [["farmer","farmer"],["buyer","buyer"],["providerPanel","logistics_provider"],["admin","admin"]])$(id).classList.toggle("hidden",me.role!==role);await refresh()}
-async function refresh(){if(!me)return;if(me.role==="admin")await loadQueue();if(me.role==="farmer")await loadFarmerInterests();if(me.role==="buyer")await loadMatches();if(["buyer","farmer"].includes(me.role))await loadTransactions();if(me.role==="logistics_provider")await loadRequests()}
-$("role").onchange=()=>{$("business").classList.toggle("hidden",$("role").value==="farmer");$("provider").classList.toggle("hidden",$("role").value!=="logistics_provider")};
+async function signIn(email,password){token=(await api("/api/v1/auth/login",{method:"POST",body:JSON.stringify({email,password})})).access_token;me=await api("/api/v1/auth/me");$("auth").classList.add("hidden");$("workspace").classList.remove("hidden");$("session").classList.remove("hidden");$("who").textContent=me.full_name+" · "+me.role;$("welcome").textContent=me.full_name+"'s workspace";$("status").textContent="Verification: "+me.verification_status;const profile=await api("/api/v1/auth/profile");me.buyer_type=profile.buyer_profile?.buyer_type||"";for(const [id,role] of [["farmer","farmer"],["buyer","buyer"],["providerPanel","logistics_provider"],["admin","admin"]])$(id).classList.toggle("hidden",me.role!==role);const marketplaceReady=me.role==="buyer"&&me.verification_status==="verified";$("aggregatorPanel").classList.toggle("hidden",!marketplaceReady);$("storagePanel").classList.toggle("hidden",!marketplaceReady);$("stockForm").classList.toggle("hidden",!marketplaceReady||!["aggregator","storekeeper"].includes(me.buyer_type));$("storageProfileForm").classList.toggle("hidden",!marketplaceReady||me.buyer_type!=="storage_operator");$("marketPanel").classList.toggle("hidden",me.verification_status!=="verified");$("requirement").querySelector("button").disabled=me.verification_status!=="verified";if(me.role==="buyer"&&!marketplaceReady)msg("Your buyer account is awaiting administrator verification. Marketplace actions will unlock after approval.");$("adminReviewPanel").classList.toggle("hidden",me.role!=="admin");await refresh()}
+async function refresh(){if(!me)return;if(me.role==="admin"){await loadQueue();await loadAdminReviews()}if(me.role==="farmer"){await loadRecords();await loadOffers();await loadFarmerInterests();await loadFarmerSharing();await loadWhatsApp();await loadPlantHealth()}if(me.role==="buyer"&&me.verification_status==="verified"){await loadMatches();await loadRequirements();await loadAggregator();await loadStorage()}if(["buyer","farmer"].includes(me.role))await loadTransactions();if(me.role==="logistics_provider")await loadRequests()}
+const readable=s=>s.replaceAll("_"," ");
+function field(box,label,value="",type="text",options){const l=document.createElement("label"),x=document.createElement(options?"select":"input");l.textContent=label;if(options)options.forEach(([v,t])=>x.add(new Option(t,v)));else{x.type=type;x.required=true}if(type==="number"){x.min=".01";x.step=".01"}x.value=value;x.id="f"+Math.random().toString(36).slice(2);l.htmlFor=x.id;box.append(l,x);return x}
+async function loadRecords(){const box=$("records"),report=await api("/api/v1/farm-records/report");box.replaceChildren();const rows=report.seasons.flatMap(s=>s.activities.map(a=>({...a,crop:s.crop_name}))).sort((a,b)=>b.id-a.id).slice(0,10);if(!rows.length)box.textContent="No records yet.";for(const r of rows)card(box,readable(r.type)+" · "+r.crop,[r.date+(r.quantity?" · "+r.quantity+" "+r.quantity_unit:""),r.description,"Evidence: "+((r.evidence||[]).length? r.evidence.map(x=>x.verification_level).join(", "):"None attached")],[{label:"Attach evidence link",alt:true,run:async()=>{const evidence_type=prompt("Evidence type: receipt, invoice, photo, delivery_note, buyer_confirmation or other","receipt"),evidence_uri=prompt("HTTPS link to evidence (upload it to a trusted file store first)",""),description=prompt("What does this evidence show?","");if(!evidence_type||!evidence_uri)return;try{await api("/api/v1/farm-records/activities/"+r.id+"/evidence",{method:"POST",body:JSON.stringify({evidence_type,evidence_uri,description:description||""})});msg("Evidence link attached. It remains document-supported until reviewed.");await loadRecords()}catch(x){msg(x.message,true)}}}])}
+async function loadOffers(){
+ const box=$("offers");box.replaceChildren();
+ const runs=await api("/api/v1/workflows");
+ if(!runs.length){box.textContent="No produce offers submitted yet.";return}
+ for(const run of runs){
+  const offer=run.offer||{},result=run.result||{},tasks=run.agent_tasks||[];
+  const eligible=(result.matches||[]).filter(x=>x.eligible).length;
+  const lines=[
+   "Status: "+run.status,
+   "Offer: "+(offer.quantity??"")+" "+(offer.unit||"")+" "+(offer.crop_name||"produce"),
+   "Location: "+(offer.location||"Not provided"),
+   "Attempts: "+run.attempt_count+"/"+run.max_attempts,
+   "Agent stages: "+(tasks.length?tasks.map(x=>x.agent_name+" ("+x.status+")").join(" → "):"Waiting for worker"),
+  ];
+  if(result.trust)lines.push("Trust: "+result.trust.identity_status+" · Listing: "+result.listing_status);
+  if(result.matches)lines.push("Eligible buyer requirements found: "+eligible);
+  if(result.next_action)lines.push(result.next_action);
+  if(run.last_error)lines.push(run.last_error);
+  const buttons=[];
+  if(run.status==="failed")buttons.push({label:"Retry workflow",run:async()=>{
+   try{await api("/api/v1/workflows/"+run.workflow_run_id+"/retry",{method:"POST"});msg("Offer workflow queued for retry.");await loadOffers()}
+   catch(x){msg(x.message,true)}
+  }});
+  card(box,"Offer workflow #"+run.workflow_run_id,lines,buttons);
+ }
+}
+async function confirmCard(result){
+ const box=$("understood"),r=result.record,post=(path,body)=>api("/api/v1/farm-records"+path,{method:"POST",body:JSON.stringify(body)});
+ let farms=[],seasons=[];
+ try{[farms,seasons]=await Promise.all([api("/api/v1/farm-records/farms"),api("/api/v1/farm-records/seasons")])}
+ catch(x){msg("Could not load your farm setup: "+x.message,true);return}
+ const f=document.createElement("form");f.className="card";
+ const h=document.createElement("h3");h.textContent="Check and correct your farm record";f.append(h);
+ const hint=document.createElement("p");hint.className="muted";hint.textContent="You can edit every interpreted field. Nothing is saved until you confirm.";f.append(hint);
+ const activity=field(f,"Activity",r.activity_type,"select",["land_preparation","planting","input_purchase","fertilising","pest_control","irrigation","labour","observation","harvest","sale","delivery","other"].map(x=>[x,readable(x)]));
+ const crop=field(f,"Crop",r.crop_name||"");
+ const quantity=field(f,"Quantity (optional)",r.quantity??"","number");quantity.required=false;
+ const unit=field(f,"Quantity unit (optional)",r.quantity_unit||"","select",[["","Not stated"],["kg","kg"],["bag","bag"],["tonne","tonne"],["litre","litre"],["hectare","hectare"],["acre","acre"]]);unit.required=false;
+ const amount=field(f,"Money amount (optional)",r.amount??"","number");amount.required=false;
+ const currency=field(f,"Currency (optional)",r.currency||"NGN");currency.required=false;currency.maxLength=3;
+ const dateInput=field(f,"Date it happened",r.activity_date||new Date().toISOString().slice(0,10),"date");
+ const description=field(f,"Description",r.description||"");description.required=true;
+ const seasonLabel=document.createElement("label");seasonLabel.textContent="Save under farm season";f.append(seasonLabel);
+ const seasonSelect=document.createElement("select");seasonSelect.style.width="100%";seasonSelect.style.padding="10px";seasonSelect.style.border="1px solid #cbd8ce";seasonSelect.style.borderRadius="7px";f.append(seasonSelect);
+ const setup=document.createElement("div");setup.className="card";f.append(setup);
+ const refreshSeasonOptions=()=>{
+  const matching=seasons.filter(s=>s.status==="active"&&(!crop.value.trim()||s.crop_name.trim().toLowerCase()===crop.value.trim().toLowerCase()));
+  seasonSelect.replaceChildren(new Option("Create a new season…","new"));
+  matching.forEach(s=>seasonSelect.add(new Option(s.crop_name+" · "+s.season_name,String(s.id))));
+  if(matching.length)seasonSelect.value=String(matching[0].id);
+  setup.classList.toggle("hidden",seasonSelect.value!=="new");
+ };
+ const farmSelect=field(setup,"Farm",farms[0]?.id??"new","select",[...farms.map(x=>[String(x.id),x.farm_name+" · "+x.location]),["new","Create a farm profile"]]);
+ const farmFields=document.createElement("div");setup.append(farmFields);
+ const farmName=field(farmFields,"Farm name","");
+ const farmLocation=field(farmFields,"Farm location","");
+ const farmSize=field(farmFields,"Total farm size","","number");
+ const land=field(farmFields,"Land access","family","select",["owned","leased","family","community","other"].map(x=>[x,x]));
+ const seasonName=field(setup,"Season name",new Date().getFullYear()+" season");
+ const plantedArea=field(setup,"Planted area","","number");
+ const areaUnit=field(setup,"Area unit","hectare","select",[["hectare","hectare"],["acre","acre"]]);
+ const toggleSetup=()=>{const needsSeason=seasonSelect.value==="new",creatingFarm=needsSeason&&farmSelect.value==="new";setup.classList.toggle("hidden",!needsSeason);farmFields.classList.toggle("hidden",!creatingFarm);farmName.required=creatingFarm;farmLocation.required=creatingFarm;farmSize.required=creatingFarm;seasonName.required=needsSeason;plantedArea.required=needsSeason};
+ farmSelect.onchange=toggleSetup;seasonSelect.onchange=toggleSetup;toggleSetup();
+ crop.oninput=refreshSeasonOptions;refreshSeasonOptions();
+ const note=document.createElement("p");note.className="muted";note.textContent="Farm records are self-reported unless supporting evidence is added and reviewed.";f.append(note);
+ const yes=document.createElement("button");yes.textContent="Confirm and save";
+ const no=document.createElement("button");no.type="button";no.className="alt";no.textContent="Cancel";no.onclick=()=>{box.replaceChildren();msg("Nothing was saved.")};
+ f.append(yes,no);box.replaceChildren(f);
+ f.onsubmit=async e=>{
+  e.preventDefault();yes.disabled=true;
+  try{
+   let seasonId=seasonSelect.value==="new"?null:Number(seasonSelect.value);
+   if(!seasonId){
+    let farmId=farmSelect.value==="new"?null:Number(farmSelect.value);
+    if(!farmId){
+     if(!farmName.value.trim()||!farmLocation.value.trim()||!farmSize.value)throw Error("Complete the new farm details first.");
+     const createdFarm=await post("/farms",{farm_name:farmName.value.trim(),location:farmLocation.value.trim(),acreage:Number(farmSize.value),acreage_unit:areaUnit.value,land_access:land.value});farmId=createdFarm.id;farms.push(createdFarm);farmSelect.add(new Option(createdFarm.farm_name+" · "+createdFarm.location,String(farmId)));farmSelect.value=String(farmId);toggleSetup();
+    }
+    if(!seasonName.value.trim()||!plantedArea.value)throw Error("Enter the season name and planted area. We will not guess these details.");
+    const createdSeason=await post("/seasons",{farm_profile_id:farmId,crop_name:crop.value.trim(),season_name:seasonName.value.trim(),planted_area:Number(plantedArea.value),area_unit:areaUnit.value});seasonId=createdSeason.id;seasons.push({...createdSeason,farm_profile_id:farmId});seasonSelect.add(new Option(createdSeason.crop_name+" · "+createdSeason.season_name,String(seasonId)));seasonSelect.value=String(seasonId);toggleSetup();
+   }
+   const q=quantity.value.trim(),a=amount.value.trim();
+   await post("/seasons/"+seasonId+"/activities",{
+    season_id:seasonId,activity_type:activity.value,description:description.value.trim(),
+    activity_date:dateInput.value,quantity:q?Number(q):null,quantity_unit:q?unit.value||null:null,
+    amount:a?Number(a):null,currency:a?currency.value.trim().toUpperCase()||null:null,source_channel:"web"
+   });
+   box.replaceChildren();$("message").reset();msg("Farm record saved. It is marked as self-reported until supporting evidence is reviewed.");await loadRecords();
+  }catch(x){yes.disabled=false;msg(x.message,true)}
+ };
+}
+$("message").onsubmit=async e=>{e.preventDefault();const send=$("messageSend");send.disabled=true;$("understood").replaceChildren();msg("Reading your message. This can take up to 30 seconds.");try{const result=await api("/api/v1/farm-records/messages/preview",{method:"POST",body:JSON.stringify({text:$("messageText").value})});if(result.status==="understood"){confirmCard(result);msg("Please check before saving. Nothing is saved yet.")}else if(result.status==="problem")msg("This looks like a crop problem, not a finished activity. Please ask a local extension officer. Nothing was saved.",true);else msg("I could not understand that. Say what you did, for example: I planted 3 hectares of maize. Nothing was saved.",true)}catch(x){msg(x.message,true)}finally{send.disabled=false}};
+$("role").onchange=()=>{$("business").classList.toggle("hidden",!["buyer","logistics_provider"].includes($("role").value));$("buyerTypeWrap").classList.toggle("hidden",$("role").value!=="buyer");$("provider").classList.toggle("hidden",$("role").value!=="logistics_provider")};
 $("login").onsubmit=async e=>{e.preventDefault();try{await signIn($("email").value,$("password").value);msg("Signed in.")}catch(x){msg(x.message,true)}};
-$("register").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const role=$("role").value,base={email:$("newEmail").value,full_name:$("name").value,password:$("newPassword").value};let path="/api/v1/auth/register",body=base;if(role==="buyer"){path+="/buyer";body={...base,organization_name:$("org").value,buyer_type:"wholesaler",phone:$("phone").value,location:$("location").value}}if(role==="logistics_provider"){path+="/logistics-provider";body={...base,organization_name:$("org").value,phone:$("phone").value,service_areas:$("areas").value.split(",").map(x=>x.trim()).filter(Boolean),transport_modes:$("modes").value.split(",").map(x=>x.trim()).filter(Boolean)}}try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.detail?.[0]?.msg||d.detail);msg("Account created. Admin verification is required before marketplace actions.");form.reset()}catch(x){msg(x.message,true)}};
-$("offer").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const d=data(e.currentTarget);d.quantity=Number(d.quantity);if(d.asking_price)d.asking_price=Number(d.asking_price);else delete d.asking_price;if(!d.currency)delete d.currency;const body=JSON.stringify(d);if(form.dataset.body!==body){form.dataset.body=body;form.dataset.key=Date.now().toString(36)+Math.random().toString(36).slice(2)}try{await api("/api/v1/workflows/produce-offers",{method:"POST",headers:{"Idempotency-Key":form.dataset.key},body});delete form.dataset.body;msg("Offer submitted for review.");form.reset()}catch(x){msg(x.message,true)}};
+$("register").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const role=$("role").value,base={email:$("newEmail").value,full_name:$("name").value,password:$("newPassword").value};let path="/api/v1/auth/register",body=base;if(role==="buyer"){path+="/buyer";body={...base,organization_name:$("org").value,buyer_type:$("buyerType").value,phone:$("phone").value,location:$("location").value}}if(role==="logistics_provider"){path+="/logistics-provider";body={...base,organization_name:$("org").value,phone:$("phone").value,service_areas:$("areas").value.split(",").map(x=>x.trim()).filter(Boolean),transport_modes:$("modes").value.split(",").map(x=>x.trim()).filter(Boolean)}}try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.detail?.[0]?.msg||d.detail);msg("Account created. Admin verification is required before marketplace actions.");form.reset()}catch(x){msg(x.message,true)}};
+$("offer").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const d=data(e.currentTarget);d.quantity=Number(d.quantity);if(d.asking_price)d.asking_price=Number(d.asking_price);else delete d.asking_price;if(!d.currency)delete d.currency;const body=JSON.stringify(d);if(form.dataset.body!==body){form.dataset.body=body;form.dataset.key=Date.now().toString(36)+Math.random().toString(36).slice(2)}try{const queued=await api("/api/v1/workflows/produce-offers",{method:"POST",headers:{"Idempotency-Key":form.dataset.key},body});delete form.dataset.body;msg("Offer workflow #"+queued.workflow_run_id+" queued. You can follow its agent progress below.");form.reset();await loadOffers()}catch(x){msg(x.message,true)}};
 $("requirement").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const d=data(e.currentTarget);d.min_quantity=Number(d.min_quantity);if(d.max_quantity)d.max_quantity=Number(d.max_quantity);else delete d.max_quantity;if(!d.quality_requirements)delete d.quality_requirements;try{await api("/api/v1/buyer-requirements",{method:"POST",body:JSON.stringify(d)});msg("Procurement requirement created.");form.reset();await refresh()}catch(x){msg(x.message,true)}};
-async function loadMatches(){const box=$("matches");box.replaceChildren();const ms=await api("/api/v1/marketplace/matches"),supply=await api("/api/v1/marketplace/supply");if(!ms.length)box.textContent="No eligible matches. Approved farmer listings appear here.";for(const s of supply)card(box,"Request: "+s.crop_name+" · "+s.found+" of "+s.needed+" "+s.unit+" found",["Listings: "+s.listing_count,s.minimum_met?"Minimum quantity is available.":"Not enough yet to meet the minimum.","Nothing is reserved. Combining lots needs your review."]);for(const m of ms)card(box,m.crop_name+" · "+m.remaining_quantity+" "+m.unit,["Location: "+m.location,"Quality: "+m.quality,"Available: "+m.available_on,"Score: "+m.match_score,"Reasons: "+(m.reasons||[]).join("; "),"Farmer: "+m.farmer_name],[{label:"Express interest",run:async()=>{try{await api("/api/v1/marketplace/matches/"+m.match_id+"/interest",{method:"POST",body:JSON.stringify({message:"I am interested in discussing this offer."})});msg("Interest submitted.");await refresh()}catch(x){msg(x.message,true)}}}]);const is=await api("/api/v1/interests");for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Farmer response: "+i.farmer_message],[...(i.status==="accepted"?[{label:"Propose terms",run:async()=>{const quantity=Number(prompt("Quantity","1")),unit=prompt("Unit: kg or tonne","tonne"),price=Number(prompt("Price per unit","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),delivery_location=prompt("Delivery location",""),delivery_date=prompt("Delivery date YYYY-MM-DD","");if(!quantity||!price||!delivery_location||!delivery_date)return;try{await api("/api/v1/interests/"+i.id+"/terms",{method:"POST",body:JSON.stringify({quantity,unit,price_per_unit:price,currency,delivery_location,delivery_date})});msg("Terms proposed for farmer confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
+async function loadMatches(){const box=$("matches");box.replaceChildren();const ms=await api("/api/v1/marketplace/matches"),supply=await api("/api/v1/marketplace/supply");if(!ms.length)box.textContent="No eligible matches. Approved farmer listings appear here.";for(const s of supply)card(box,"Request: "+s.crop_name+" · "+s.found+" of "+s.needed+" "+s.unit+" found",["Listings: "+s.listing_count,s.minimum_met?"Minimum quantity is available.":"Not enough yet to meet the minimum.","Nothing is reserved. Combining lots needs your review."]);for(const m of ms){let c;const explain=lang=>async()=>{try{const r=await api("/api/v1/marketplace/matches/"+m.match_id+"/explain?language="+lang,{method:"POST"});c.querySelectorAll(".ai").forEach(x=>x.remove());const p=document.createElement("p");p.className="ai";p.textContent=r.explanation?"AI summary: "+r.explanation:"No AI summary available. The details above are still correct.";c.insertBefore(p,c.querySelector("button"))}catch(x){msg(x.message,true)}};c=card(box,m.crop_name+" · "+m.remaining_quantity+" "+m.unit,["Location: "+m.location,"Quality: "+m.quality,"Available: "+m.available_on,"Score: "+m.match_score,"Reasons: "+(m.reasons||[]).join("; "),"Farmer: "+m.farmer_name,"Confirmed: "+m.evidence.known.join("; "),...(m.evidence.missing.length?["Still missing:",...m.evidence.missing.map(g=>"• "+g.item+" → ask: "+g.ask)]:["Nothing missing from the checks."])],[{label:"Explain (English)",alt:true,run:explain("en")},{label:"Bayyana (Hausa)",alt:true,run:explain("ha")},{label:"Express interest",run:async()=>{try{await api("/api/v1/marketplace/matches/"+m.match_id+"/interest",{method:"POST",body:JSON.stringify({message:"I am interested in discussing this offer."})});msg("Interest submitted.");await refresh()}catch(x){msg(x.message,true)}}}])}const is=await api("/api/v1/interests");for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Farmer response: "+i.farmer_message],[...(i.status==="accepted"?[{label:"Propose terms",run:async()=>{const quantity=Number(prompt("Quantity","1")),unit=prompt("Unit: kg or tonne","tonne"),price=Number(prompt("Price per unit","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),delivery_location=prompt("Delivery location",""),delivery_date=prompt("Delivery date YYYY-MM-DD","");if(!quantity||!price||!delivery_location||!delivery_date)return;try{await api("/api/v1/interests/"+i.id+"/terms",{method:"POST",body:JSON.stringify({quantity,unit,price_per_unit:price,currency,delivery_location,delivery_date})});msg("Terms proposed for farmer confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
 async function loadFarmerInterests(){const box=$("farmerInterests");box.replaceChildren();const is=await api("/api/v1/interests");if(!is.length)box.textContent="No buyer interest yet.";for(const i of is)card(box,"Interest #"+i.id,["Status: "+i.status,"Buyer message: "+i.buyer_message],[...(i.status==="pending"?[{label:"Accept",run:async()=>{try{await api("/api/v1/interests/"+i.id+"/response",{method:"POST",body:JSON.stringify({decision:"accept",message:"Open to discussing terms."})});await refresh()}catch(x){msg(x.message,true)}}},{label:"Decline",danger:true,run:async()=>{try{await api("/api/v1/interests/"+i.id+"/response",{method:"POST",body:JSON.stringify({decision:"decline",message:"Not available for this request."})});await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
 async function loadTransactions(){const box=$("transactions");box.replaceChildren();const ts=await api("/api/v1/transactions");if(!ts.length)box.textContent="No transactions yet.";for(const t of ts){const bs=[];if(t.status==="terms_proposed"&&me.role==="farmer")bs.push({label:"Confirm terms",run:async()=>{try{await api("/api/v1/transactions/"+t.id+"/confirm",{method:"POST"});msg("Transaction terms confirmed.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed")bs.push({label:"Request transport quotes",alt:true,run:async()=>{const destination=prompt("Transport destination",t.terms.delivery_location),pickup_date=prompt("Pickup date YYYY-MM-DD",t.terms.delivery_date),cargo_description=prompt("Cargo description","Produce bags");if(!destination||!pickup_date||!cargo_description)return;try{await api("/api/v1/transactions/"+t.id+"/logistics-requests",{method:"POST",body:JSON.stringify({destination,pickup_date,cargo_description})});msg("Transport quote request created.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="confirmed"&&me.role==="farmer")bs.push({label:"Report delivery",run:async()=>{const message=prompt("Delivery evidence note");if(!message)return;try{await api("/api/v1/transactions/"+t.id+"/delivery",{method:"POST",body:JSON.stringify({message})});msg("Delivery reported. Waiting for the buyer to confirm receipt.");await refresh()}catch(x){msg(x.message,true)}}});if(t.status==="delivery_reported"&&me.role==="buyer")bs.push({label:"Confirm receipt",run:async()=>{try{const full=await api("/api/v1/transactions/"+t.id),note=full.events.filter(e=>e.event_type==="delivery_reported").map(e=>e.details.evidence_note)[0]||"";if(!confirm("Farmer's delivery note: "+note+"\n\nConfirm you received the produce?"))return;await api("/api/v1/transactions/"+t.id+"/delivery/confirm",{method:"POST"});msg("Receipt confirmed.");await refresh()}catch(x){msg(x.message,true)}}});if(["confirmed","delivery_reported","delivered"].includes(t.status))bs.push({label:"Report issue",danger:true,run:async()=>{const description=prompt("Describe the issue");if(!description)return;try{await api("/api/v1/transactions/"+t.id+"/issue",{method:"POST",body:JSON.stringify({description})});msg("Issue recorded.");await refresh()}catch(x){msg(x.message,true)}}});card(box,"Transaction #"+t.id,["Status: "+t.status,"Terms: "+JSON.stringify(t.terms)],bs);const qs=await api("/api/v1/transactions/"+t.id+"/logistics-quotes");for(const q of qs)card(box,"Transport quote #"+q.id,["Price: "+q.amount+" "+q.currency,"Transit days: "+q.estimated_days,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="submitted"||q.status==="awaiting_provider"?[{label:"Approve quote",alt:true,run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/approve",{method:"POST"});msg("Your quote approval is recorded.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}}
 async function loadRequests(){const box=$("requests");box.replaceChildren();const rs=await api("/api/v1/logistics/requests");if(!rs.length)box.textContent="No open requests.";for(const r of rs)card(box,"Request #"+r.id,["Route: "+r.origin+" → "+r.destination,"Pickup: "+r.pickup_date,"Cargo: "+r.cargo_description],[{label:"Submit quote",run:async()=>{const amount=Number(prompt("Transport price","")),currency=(prompt("Currency","NGN")||"NGN").toUpperCase(),estimated_days=Number(prompt("Estimated days","2")),notes=prompt("Quote notes","");if(!amount||!estimated_days)return;try{await api("/api/v1/logistics/requests/"+r.id+"/quotes",{method:"POST",body:JSON.stringify({amount,currency,estimated_days,notes:notes||""})});msg("Quote submitted. Both transaction parties must approve before provider confirmation.");await refresh()}catch(x){msg(x.message,true)}}}]);const mine=await api("/api/v1/logistics/my-quotes");for(const q of mine)card(box,"My quote #"+q.id,["Route: "+q.origin+" → "+q.destination,"Price: "+q.amount+" "+q.currency,"Status: "+q.status,"Buyer approved: "+q.buyer_approved,"Farmer approved: "+q.farmer_approved],[...(q.status==="awaiting_provider"?[{label:"Confirm booking",run:async()=>{try{await api("/api/v1/logistics/quotes/"+q.id+"/provider-confirm",{method:"POST"});msg("Booking confirmed by provider.");await refresh()}catch(x){msg(x.message,true)}}}]:[])])}
 async function loadQueue(){const box=$("queue");box.replaceChildren();const cs=await api("/api/v1/admin/verification-cases");if(!cs.length)box.textContent="No pending verification cases.";for(const c of cs)card(box,c.subject_type+" #"+c.subject_id,["Submitted by: "+c.submitted_by,"Details: "+JSON.stringify(c.subject)],[{label:"Approve",run:async()=>{const reason=prompt("Approval reason","Details reviewed");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"approve",reason})});await refresh()}catch(x){msg(x.message,true)}}},{label:"Reject",danger:true,run:async()=>{const reason=prompt("Rejection reason","Insufficient evidence");if(!reason)return;try{await api("/api/v1/admin/verification-cases/"+c.id+"/decision",{method:"POST",body:JSON.stringify({decision:"reject",reason})});await refresh()}catch(x){msg(x.message,true)}}}])}
-$("refresh").onclick=async()=>{try{await refresh();msg("Workspace refreshed.")}catch(x){msg(x.message,true)}};$("logout").onclick=()=>{token="";me=null;$("workspace").classList.add("hidden");$("session").classList.add("hidden");$("auth").classList.remove("hidden")};
+
+async function loadRequirements(){const box=$("requirements");box.replaceChildren();const rows=await api("/api/v1/buyer-requirements");if(!rows.length)box.textContent="No procurement requirements yet.";for(const r of rows)card(box,"Requirement #"+r.id+" · "+r.crop_name,["Quantity: "+r.min_quantity+"–"+(r.max_quantity??"open")+" "+r.unit,"Destination: "+r.location,"Status: "+(r.is_active?"Active":"Inactive")])}
+async function loadAggregator() {
+ const [lots, offers, deals] = await Promise.all([
+  api("/api/v1/marketplace/aggregator-stock"),
+  api("/api/v1/aggregator/stock/offers"),
+  api("/api/v1/aggregator/stock/deals")
+ ]);
+ const lotBox = $("stockLots");
+ lotBox.replaceChildren();
+ if (!lots.length) lotBox.textContent = "No aggregator stock has been listed.";
+ for (const lot of lots) {
+  const buttons = [];
+  if (!["aggregator", "storekeeper", "storage_operator"].includes(me.buyer_type)) {
+   buttons.push({
+    label: "Make stock offer",
+    run: async () => {
+     const quantity = Number(prompt("Quantity to offer (" + lot.unit + ")", String(lot.available_quantity)));
+     const price = Number(prompt("Price per " + lot.unit, ""));
+     const currency = (prompt("Currency", "NGN") || "NGN").toUpperCase();
+     if (!quantity || !price) return;
+     try {
+      await api("/api/v1/aggregator/stock/" + lot.id + "/offers", {
+       method: "POST",
+       body: JSON.stringify({
+        quantity, unit: lot.unit, price_per_unit: price, currency,
+        message: "Buyer offer submitted from dashboard"
+       })
+      });
+      msg("Stock offer submitted; aggregator must accept before reservation.");
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  if (lot.is_owner && me.buyer_type !== "storage_operator") {
+   buttons.push({
+    label: "Request storage",
+    alt: true,
+    run: async () => {
+     const defaultKg = lot.unit === "tonne" ? lot.available_quantity * 1000 : lot.unit === "kg" ? lot.available_quantity : "";
+     const quantityKg = Number(prompt("Storage quantity in kg", String(defaultKg)));
+     if (!quantityKg) return;
+     try {
+      await api("/api/v1/storage/bookings", {
+       method: "POST",
+       body: JSON.stringify({ stock_lot_id: lot.id, quantity_kg: quantityKg })
+      });
+      msg("Storage request submitted to a compatible facility.");
+      await loadStorage();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(lotBox, lot.crop_name + " · " + lot.available_quantity + " " + lot.unit, [
+   "Location: " + lot.location,
+   "Quality: " + (lot.quality_description || "Not specified"),
+   "Reserved: " + lot.reserved_quantity + " of " + lot.quantity
+  ], buttons);
+ }
+ const offerBox = $("stockOffers");
+ offerBox.replaceChildren();
+ if (!offers.length) offerBox.textContent = "No stock offers yet.";
+ for (const offer of offers) {
+  const buttons = [];
+  if (["aggregator", "storekeeper"].includes(me.buyer_type) && offer.status === "pending") {
+   buttons.push({
+    label: "Accept and reserve",
+    run: async () => {
+     try {
+      await api("/api/v1/aggregator/stock/offers/" + offer.id + "/decision", {
+       method: "POST", body: JSON.stringify({ decision: "accept", message: "Accepted" })
+      });
+      msg("Offer accepted and stock reserved.");
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+   buttons.push({
+    label: "Reject",
+    danger: true,
+    run: async () => {
+     try {
+      await api("/api/v1/aggregator/stock/offers/" + offer.id + "/decision", {
+       method: "POST", body: JSON.stringify({ decision: "reject", message: "Not accepted" })
+      });
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(offerBox, "Stock offer #" + offer.id, [
+   "Lot: " + offer.stock_lot_id,
+   "Quantity: " + offer.quantity + " " + offer.unit,
+   "Price: " + offer.price_per_unit + " " + offer.currency + " / " + offer.unit,
+   "Status: " + offer.status
+  ], buttons);
+ }
+ const dealBox = $("stockDeals");
+ dealBox.replaceChildren();
+ if (!deals.length) dealBox.textContent = "No reserved stock deals.";
+ for (const deal of deals) {
+  const buttons = [];
+  if (deal.status === "reserved") {
+   buttons.push({
+    label: "Cancel reservation",
+    danger: true,
+    run: async () => {
+     if (!confirm("Release this stock reservation?")) return;
+     try {
+      await api("/api/v1/aggregator/stock/deals/" + deal.id + "/cancel", { method: "POST" });
+      await loadAggregator();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(dealBox, "Deal #" + deal.id, [
+   "Stock lot: " + deal.stock_lot_id,
+   "Quantity: " + deal.quantity + " " + deal.unit,
+   "Total: " + deal.total_value + " " + deal.currency,
+   "Status: " + deal.status
+  ], buttons);
+ }
+}
+async function loadStorage() {
+ const [profile, bookings] = await Promise.all([
+  api("/api/v1/storage/profile"),
+  api("/api/v1/storage/bookings")
+ ]);
+ const profileBox = $("storageProfile");
+ profileBox.replaceChildren();
+ if (profile) {
+  card(profileBox, profile.facility_name, [
+   "Location: " + profile.location,
+   "Capacity: " + profile.capacity_kg + " kg",
+   "Accepted commodities: " + profile.accepted_commodities.join(", ")
+  ]);
+ } else if (me.buyer_type === "storage_operator") {
+  profileBox.textContent = "Register your facility to receive compatible storage requests.";
+ } else {
+  profileBox.textContent = "Storage facility profiles are managed by verified storage-operator accounts.";
+ }
+ const bookingBox = $("storageBookings");
+ bookingBox.replaceChildren();
+ if (!bookings.length) bookingBox.textContent = "No storage bookings yet.";
+ for (const booking of bookings) {
+  const buttons = [];
+  if (me.buyer_type === "storage_operator" && booking.status === "requested") {
+   buttons.push({
+    label: "Accept storage request",
+    run: async () => {
+     try {
+      await api("/api/v1/storage/bookings/" + booking.id + "/accept", { method: "POST" });
+      msg("Storage request accepted.");
+      await loadStorage();
+     } catch (x) { msg(x.message, true); }
+    }
+   });
+  }
+  card(bookingBox, "Storage booking #" + booking.id + " · " + (booking.crop_name || "stock"), [
+   "Quantity: " + booking.quantity_kg + " kg",
+   "Facility: " + (booking.facility_name || "Assigned operator"),
+   "Status: " + booking.status,
+   "Stock lot: " + booking.stock_lot_id
+  ], buttons);
+ }
+}
+async function loadWhatsApp(){const box=$("whatsappStatus");box.replaceChildren();const s=await api("/api/v1/whatsapp/link-status");card(box,"WhatsApp connection",[s.linked?"Linked and verified":"Not linked",s.phone_e164||"No number registered",s.location_shared?"Location shared":"No location shared"],s.phone_e164?[{label:"Unlink WhatsApp",danger:true,run:async()=>{if(!confirm("Remove the WhatsApp link from this account?"))return;try{await api("/api/v1/whatsapp/link",{method:"DELETE"});await loadWhatsApp()}catch(x){msg(x.message,true)}}}]:[])}
+async function loadPlantHealth(){const box=$("plantHealthCases");box.replaceChildren();const cases=await api("/api/v1/plant-health/cases");if(!cases.length)box.textContent="No crop health cases recorded.";for(const p of cases)card(box,"Case #"+p.case_id+" · "+p.crop_name,["Location: "+p.farm_location,"Symptoms: "+p.symptoms,"Severity: "+p.severity,"Status: "+p.status,"Assessment: "+(p.guidance?.assessment||"Not available"),"Possible categories: "+(p.guidance?.possible_categories||[]).join(", "),"Recommended steps: "+(p.guidance?.recommended_steps||[]).join(" "),"This is preliminary guidance, not a diagnosis or pesticide prescription."])}
+async function loadFarmerSharing(){const box=$("shares");box.replaceChildren();const grants=await api("/api/v1/farm-records/sharing");if(!grants.length)box.textContent="No active or past report links.";for(const g of grants)card(box,g.recipient_name+" · "+g.recipient_type,["Purpose: "+g.purpose,"Expires: "+g.expires_at,"Status: "+(g.revoked?"Revoked":"Active")],!g.revoked?[{label:"Revoke access",danger:true,run:async()=>{try{await api("/api/v1/farm-records/sharing/"+g.id,{method:"DELETE"});msg("Report access revoked.");await loadFarmerSharing()}catch(x){msg(x.message,true)}}}]:[])}
+async function loadAdminReviews(){
+ const [evidence,observations,audit]=await Promise.all([api("/api/v1/farm-records/admin/evidence"),api("/api/v1/market-intelligence/admin/observations"),api("/api/v1/admin/audit-logs")]);
+ const eb=$("evidenceQueue");eb.replaceChildren();if(!evidence.length)eb.textContent="No farmer evidence awaiting review.";for(const e of evidence)card(eb,"Evidence #"+e.id+" · "+e.evidence_type,["Farmer: "+e.farmer_user_id+" · Activity: "+e.activity_id,"Description: "+e.description,"Link: "+e.evidence_uri,"Status: "+e.verification_level],[{label:"Mark independently verified",run:async()=>{const reason=prompt("What did you independently check?");if(!reason)return;try{await api("/api/v1/farm-records/admin/evidence/"+e.id+"/verify?reason="+encodeURIComponent(reason),{method:"POST"});msg("Evidence review recorded.");await loadAdminReviews()}catch(x){msg(x.message,true)}}}]);
+ const mb=$("marketQueue");mb.replaceChildren();if(!observations.length)mb.textContent="No market observations awaiting review.";for(const o of observations)card(mb,o.commodity+" · "+o.market_name,["Date: "+o.observed_on+" · "+o.state,"Price: "+o.min_price+"–"+o.max_price+" "+o.currency+" / "+o.unit,"Modal: "+o.modal_price,"Source: "+o.source_name+(o.source_url?" · "+o.source_url:"")],[{label:"Approve observation",run:async()=>{try{await api("/api/v1/market-intelligence/observations/"+o.id+"/review?decision=approve",{method:"POST"});await loadAdminReviews()}catch(x){msg(x.message,true)}}},{label:"Reject",danger:true,run:async()=>{try{await api("/api/v1/market-intelligence/observations/"+o.id+"/review?decision=reject",{method:"POST"});await loadAdminReviews()}catch(x){msg(x.message,true)}}}]);
+ const ab=$("auditLogs");ab.replaceChildren();for(const a of audit.slice(0,30))card(ab,a.action+" · "+a.subject_type+" #"+a.subject_id,["Actor: "+a.actor_user_id,"When: "+a.created_at,"Details: "+JSON.stringify(a.details)]);
+}
+async function loadMarketSummary(query){const params=new URLSearchParams({commodity:query.commodity,days:query.days||"30"});if(query.state)params.set("state",query.state);if(query.market_name)params.set("market_name",query.market_name);const s=await api("/api/v1/market-intelligence/summary?"+params.toString());const box=$("marketResults");box.replaceChildren();card(box,s.commodity+" market summary",["Approved observations: "+s.observation_count,"Period: "+s.period_days+" days","Price range: "+(s.price_range?JSON.stringify(s.price_range):"Insufficient approved observations"),"Average modal price: "+(s.average_modal_price??"—"),"Trend: "+(s.trend?.direction||"Not available"),"Latest observation: "+(s.latest_observed_on||"—"),"Markets / sources: "+(s.market_count??0)+" / "+(s.source_count??0),"Confidence: "+s.confidence,"Limitations: "+(s.limitations||[]).join(" "),"Units/currency: "+(s.unit||"—")+" / "+(s.currency||"—")]);}
+$("stockForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);d.quantity=Number(d.quantity);if(d.source_listing_id)d.source_listing_id=Number(d.source_listing_id);else delete d.source_listing_id;try{await api("/api/v1/aggregator/stock",{method:"POST",body:JSON.stringify(d)});e.currentTarget.reset();msg("Owned stock lot recorded. It is distinct from third-party sourcing leads.");await loadAggregator()}catch(x){msg(x.message,true)}};
+$("storageProfileForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);d.capacity_kg=Number(d.capacity_kg);d.accepted_commodities=d.accepted_commodities.split(",").map(x=>x.trim()).filter(Boolean);try{await api("/api/v1/storage/profile",{method:"POST",body:JSON.stringify(d)});msg("Storage facility registered.");await loadStorage()}catch(x){msg(x.message,true)}};
+$("marketObservationForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);for(const k of ["min_price","modal_price","max_price"])d[k]=Number(d[k]);if(!d.quality_grade)delete d.quality_grade;if(!d.source_url)delete d.source_url;try{await api("/api/v1/market-intelligence/observations",{method:"POST",body:JSON.stringify(d)});msg("Observation submitted for human review; it is not included in public summaries yet.");e.currentTarget.reset()}catch(x){msg(x.message,true)}};
+$("marketSearch").onsubmit=async e=>{e.preventDefault();try{await loadMarketSummary(data(e.currentTarget))}catch(x){msg(x.message,true)}};
+$("whatsappLinkForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);try{const r=await api("/api/v1/whatsapp/link-challenge",{method:"POST",body:JSON.stringify(d)});msg("One-time code: "+r.link_code+". "+r.instruction+" The Meta business number and webhook must be configured before live use.");await loadWhatsApp()}catch(x){msg(x.message,true)}};
+$("plantHealthForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);if(d.affected_area_percent)d.affected_area_percent=Number(d.affected_area_percent);else delete d.affected_area_percent;if(!d.photo_uri)delete d.photo_uri;try{const r=await api("/api/v1/plant-health/cases",{method:"POST",body:JSON.stringify(d)});msg("Crop health case #"+r.case_id+" saved. "+r.disclaimer);e.currentTarget.reset();await loadPlantHealth()}catch(x){msg(x.message,true)}};
+$("climateForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);const params=new URLSearchParams({latitude:d.latitude,longitude:d.longitude});try{const r=await api("/api/v1/climate/forecast?"+params.toString());const box=$("climateResults");box.replaceChildren();card(box,"Three-day forecast",["Source: "+(r.source||"Open-Meteo"),JSON.stringify(r)]);msg("Forecast loaded. It is an estimate, not a field measurement.")}catch(x){msg(x.message,true)}};
+$("shareForm").onsubmit=async e=>{e.preventDefault();const d=data(e.currentTarget);d.expires_in_days=Number(d.expires_in_days);try{const r=await api("/api/v1/farm-records/sharing",{method:"POST",body:JSON.stringify(d)});const url=location.origin+"/api/v1/farm-records/shared/"+r.access_token;msg("Share link created. Anyone with this link can view the scoped report until it expires or is revoked. Send it only to the named recipient: "+url);await loadFarmerSharing()}catch(x){msg(x.message,true)}};
+
+$("refresh").onclick=async()=>{try{await refresh();msg("Workspace refreshed.")}catch(x){msg(x.message,true)}};$("logout").onclick=()=>{token="";me=null;$("understood").replaceChildren();$("records").replaceChildren();$("message").reset();$("workspace").classList.add("hidden");$("session").classList.add("hidden");$("auth").classList.remove("hidden")};
 </script></body></html>

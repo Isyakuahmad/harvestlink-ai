@@ -5,10 +5,12 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.dependencies import get_current_user
+from app.llm import CROPS, ModelUnavailableError, extract_record_with_retry
 from app.models import (
     AuditLog,
     FarmActivity,
@@ -19,6 +21,7 @@ from app.models import (
     FarmShareGrant,
     User,
 )
+from app.routers.whatsapp_farmer import _activity, _is_symptom_report, _parse_activity
 from app.schemas import (
     FarmActivityCreate,
     FarmEvidenceCreate,
@@ -123,6 +126,57 @@ def _report(db: Session, farmer_id: int, season_id: int | None = None) -> dict:
                 "document_supported": "A document or photo is attached; authenticity is not independently established.",
                 "independently_verified": "A permitted HarvestLink reviewer has recorded a verification decision.",
             }, "seasons": result}
+
+
+class FarmMessage(BaseModel):
+    text: str = Field(min_length=3, max_length=500)
+
+
+def _crop_key(name: str) -> str:
+    value = name.strip().lower()
+    return CROPS.get(value, value)
+
+
+@router.post("/messages/preview")
+def preview_message(payload: FarmMessage, db: DatabaseSession, farmer: FarmerUser):
+    """Show the farmer what a message means. Nothing is saved here."""
+    text = payload.text.strip()
+    if len(text) < 3:
+        raise HTTPException(status_code=422, detail="Please type a longer message")
+    farmer_id = farmer.id
+    # Do not hold a database connection while waiting for a model.
+    db.rollback()
+    if _is_symptom_report(text):
+        return {"status": "problem"}
+    record, read_by = _parse_activity(text), "rules"
+    if record is None:
+        try:
+            found = extract_record_with_retry(text)
+        except ModelUnavailableError:
+            raise HTTPException(
+                status_code=503,
+                detail="The AI service is busy. Please try again. Nothing was saved.",
+            ) from None
+        if found:
+            record, read_by = _activity(
+                text, found["activity_type"], found["crop_name"],
+                found["quantity"], found["quantity_unit"],
+            ), "ai"
+    if record is None:
+        return {"status": "not_understood"}
+    if record["crop_name"]:
+        record["crop_name"] = _crop_key(record["crop_name"])
+    seasons = db.query(FarmSeason).filter(
+        FarmSeason.farmer_user_id == farmer_id, FarmSeason.status == "active"
+    ).order_by(FarmSeason.id.desc()).all()
+    return {
+        "status": "understood", "read_by": read_by, "record": record,
+        "seasons": [
+            {"id": s.id, "crop_name": s.crop_name, "season_name": s.season_name}
+            for s in seasons
+            if not record["crop_name"] or _crop_key(s.crop_name) == record["crop_name"]
+        ],
+    }
 
 
 @router.post("/farms", status_code=201)
@@ -311,6 +365,25 @@ def require_admin(user: CurrentUser) -> User:
 
 AdminUser = Annotated[User, Depends(require_admin)]
 
+
+@router.get("/admin/evidence")
+def list_evidence_for_review(db: DatabaseSession, reviewer: AdminUser):
+    rows = db.query(FarmEvidence).filter(
+        FarmEvidence.verification_level != "independently_verified"
+    ).order_by(FarmEvidence.created_at.asc()).limit(100).all()
+    return [
+        {
+            "id": row.id,
+            "farmer_user_id": row.farmer_user_id,
+            "activity_id": row.activity_id,
+            "evidence_type": row.evidence_type,
+            "evidence_uri": row.evidence_uri,
+            "description": row.description,
+            "verification_level": row.verification_level,
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]
 
 @router.post("/admin/evidence/{evidence_id}/verify")
 def verify_evidence(evidence_id: int, reason: Annotated[str, Query(min_length=5, max_length=1000)],
